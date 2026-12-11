@@ -30,7 +30,7 @@ module atmos_model_mod
   use mpas_derived_types,    only : MPAS_LOG_CRIT
   ! UFSATM
   use module_mpas_config,    only : ic_filename, lbc_filename, oro_filename, nCellsSolve, nCellsGlobal
-  use module_mpas_config,    only : stream_list_history, stream_list_restart, stream_list_diag
+  use module_mpas_config,    only : stream_list_history, stream_list_restart, stream_list_diag, stream_list_mpasout
   use module_mpas_config,    only : lonCell, latCell, areaCellGlobal
   use module_mpas_config,    only : mpas_errfile_funit, mpas_errfilename
   use module_mpas_config,    only : mpas_logfile_funit, mpas_logfilename
@@ -83,7 +83,7 @@ module atmos_model_mod
 
   namelist /atmos_model_nml/ blocksize, dycore_only, phys_diag, debug, ccpp_suite, ic_filename,&
        lbc_filename, oro_filename, regional, stream_list_history, stream_list_restart,       &
-       stream_list_diag, constituents_file
+       stream_list_diag, stream_list_mpasout, constituents_file
 
   ! Component Timers
   real(MPAS_kind_phys) :: setupClock = 0., atmiClock = 0., radClock = 0., physClock = 0., &
@@ -204,6 +204,7 @@ contains
     call mpi_bcast(stream_list_history, len(stream_list_history), MPI_CHARACTER, master, mpicomm, ierr)
     call mpi_bcast(stream_list_restart, len(stream_list_restart), MPI_CHARACTER, master, mpicomm, ierr)
     call mpi_bcast(stream_list_diag,    len(stream_list_diag),    MPI_CHARACTER, master, mpicomm, ierr)
+    call mpi_bcast(stream_list_mpasout, len(stream_list_mpasout), MPI_CHARACTER, master, mpicomm, ierr)
     call mpi_bcast(constituents_file,   len(constituents_file),   MPI_CHARACTER, master, mpicomm, ierr)
 
     !

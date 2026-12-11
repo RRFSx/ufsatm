@@ -28,8 +28,8 @@ module ufs_mpas_subdriver
   use module_mpas_config, only : dt_atmos, n_atmos
   use module_mpas_config, only : latCellGlobal, lonCellGlobal, areaCellGlobal
   use module_mpas_config, only : nml_filename, nml_funit
-  use module_mpas_config, only : mpas_output_times, mpas_restart_times
-  use module_mpas_config, only : out_file_index, restart_file_index
+  use module_mpas_config, only : mpas_output_times, mpas_restart_times, mpas_mpasout_times
+  use module_mpas_config, only : out_file_index, restart_file_index, mpasout_file_index
   use ufs_mpas_tools
   use ufs_mpas_io
   use ufs_mpas_boundaries
@@ -752,6 +752,18 @@ contains
        end if
     end if
 
+    ! da_state (mpasout) stream
+    ! The mpasout-only fields (registry fields not otherwise maintained by UFS-MPAS) must be
+    ! filled using CCPP data before this write.
+    if (allocated(mpas_mpasout_times)) then
+       if (mpasout_file_index <= size(mpas_mpasout_times)) then
+          if (timeNow .EQ. mpas_mpasout_times(mpasout_file_index)) then
+             call ufs_mpas_write("mpasout", timeStampOutFile, debug)
+             mpasout_file_index = mpasout_file_index + 1
+          end if
+       end if
+    end if
+    
     stop_time = MPI_Wtime()
     outClock = outClock + (stop_time - start_time)
   end subroutine ufs_mpas_write_streams
@@ -847,6 +859,8 @@ contains
     logical                 :: mpas_sfc_albedo                     = .true.
     logical                 :: mpas_frac_seaice                    = .true.
     character (len=StrKIND) :: mpas_lsm_scheme                     = 'sf_ruc'
+    integer                 :: mpas_input_soil_temperature_lag     = 140
+    integer                 :: mpas_noznlev                        = 59
     logical                 :: mpas_print_global_minmax_tend_ps    = .false.
     logical                 :: mpas_print_detailed_minmax_tend_ps  = .false.
     ! Namelist nam_stochy
@@ -902,7 +916,8 @@ contains
          mpas_print_global_minmax_sca, mpas_print_global_minmax_tend_ps,                      &
          mpas_print_detailed_minmax_tend_ps
     !
-    namelist /mpas_physics/ mpas_sfc_albedo, mpas_frac_seaice, mpas_lsm_scheme
+    namelist /mpas_physics/ mpas_sfc_albedo, mpas_frac_seaice, mpas_lsm_scheme,               &
+         mpas_input_soil_temperature_lag, mpas_noznlev
     !
     namelist /mpas_nam_stochy/ mpas_do_sppt, mpas_do_skeb, mpas_spptint, mpas_sppt_1,         &
          mpas_sppt_2, mpas_sppt_3, mpas_sppt_tau_1, mpas_sppt_tau_2, mpas_sppt_tau_3,         &
@@ -1035,6 +1050,8 @@ contains
     call mpi_bcast(mpas_sfc_albedo,                     1, mpi_logical,   master, mpicomm, mpierr)
     call mpi_bcast(mpas_frac_seaice,                    1, mpi_logical,   master, mpicomm, mpierr)
     call mpi_bcast(mpas_lsm_scheme,               StrKIND, mpi_character, master, mpicomm, mpierr)
+    call mpi_bcast(mpas_input_soil_temperature_lag,     1, mpi_integer,   master, mpicomm, mpierr)
+    call mpi_bcast(mpas_noznlev,                        1, mpi_integer,   master, mpicomm, mpierr)
 
     call mpi_bcast(mpas_print_global_minmax_tend_ps,    1, mpi_logical,   master, mpicomm, mpierr)
     call mpi_bcast(mpas_print_detailed_minmax_tend_ps,  1, mpi_logical,   master, mpicomm, mpierr)
@@ -1131,6 +1148,8 @@ contains
     call mpas_pool_add_config(configPool, 'config_sfc_albedo',                     mpas_sfc_albedo)
     call mpas_pool_add_config(configPool, 'config_frac_seaice',                    mpas_frac_seaice)
     call mpas_pool_add_config(configPool, 'config_lsm_scheme',                     mpas_lsm_scheme)
+    call mpas_pool_add_config(configPool, 'input_soil_temperature_lag',            mpas_input_soil_temperature_lag)
+    call mpas_pool_add_config(configPool, 'noznlev',                               mpas_noznlev)
     !
     call mpas_pool_add_config(configPool, 'do_sppt',                               mpas_do_sppt)
     call mpas_pool_add_config(configPool, 'do_skeb',                               mpas_do_skeb)
@@ -1222,6 +1241,8 @@ contains
        call mpas_log_write('   mpas_sfc_albedo                     = '//log2str(mpas_sfc_albedo))
        call mpas_log_write('   mpas_frac_seaice                    = '//log2str(mpas_frac_seaice))
        call mpas_log_write('   mpas_lsm_scheme                     = '//trim(mpas_lsm_scheme))
+       call mpas_log_write('   mpas_input_soil_temperature_lag     = '//trim(int2str(mpas_input_soil_temperature_lag)))
+       call mpas_log_write('   mpas_noznlev                        = '//trim(int2str(mpas_noznlev)))
        call mpas_log_write('----------------------------- stochastic physics namelist -------------------------------')
        call mpas_log_write('   do_sppt                             = '//log2str(mpas_do_sppt))
        call mpas_log_write('   do_skeb                             = '//log2str(mpas_do_skeb))

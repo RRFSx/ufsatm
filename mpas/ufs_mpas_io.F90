@@ -1404,6 +1404,7 @@ contains
     call read_stream_list(me, master, mpicomm, stream_list_history,  stream_list_history_funit, 'history')
     call read_stream_list(me, master, mpicomm, stream_list_diag,     stream_list_diag_funit,    'diag_phys')
     call read_stream_list(me, master, mpicomm, stream_list_restart,  stream_list_restart_funit, 'restart')
+    call read_stream_list(me, master, mpicomm, stream_list_mpasout,  stream_list_mpasout_funit, 'mpasout')
 
   end subroutine ufs_mpas_read_stream_lists
 
@@ -1485,8 +1486,8 @@ contains
        ! for existence in <var_info_list>.
        nvar_av = 0
        do iVar = 1,nvars
+          found = .false.
           do i = 1, size(var_info_list)
-             found = .false.
              if (trim(var_list(ivar)) == trim(var_info_list(i)%name)) then
                 found = .true.
                 nvar_av = nvar_av + 1
@@ -1534,7 +1535,7 @@ contains
        call mpi_bcast(nvars_diag, 1, MPI_INTEGER, master, mpicomm, mpierr)
     case ('mpasout')
        nvars_mpasout = nvars
-       call mpi_bcast(nvars_diag, 1, MPI_INTEGER, master, mpicomm, mpierr)
+       call mpi_bcast(nvars_mpasout, 1, MPI_INTEGER, master, mpicomm, mpierr)
     end select
     
     ! Allocate
@@ -1546,7 +1547,7 @@ contains
     case ('diag_phys')
        allocate(stream_list_diag_indices(nvars_diag))
     case ('mpasout')
-       allocate(stream_list_diag_indices(nvars_mpasout))
+       allocate(stream_list_mpasout_indices(nvars_mpasout))
     end select
     
     ! Set
@@ -1558,7 +1559,7 @@ contains
           stream_list_history_indices = indices
        case ('diag_phys')
           stream_list_diag_indices = indices
-       case ('mpasouts')
+       case ('mpasout')
           stream_list_mpasout_indices = indices
        end select
        

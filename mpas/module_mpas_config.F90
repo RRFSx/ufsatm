@@ -51,8 +51,10 @@ module module_mpas_config
   !>
   integer :: out_file_index     = 1
   integer :: restart_file_index = 1
+  integer :: mpasout_file_index = 1
   type (MPAS_Time_Type), allocatable :: mpas_output_times(:)
   type (MPAS_Time_Type), allocatable :: mpas_restart_times(:)
+  type (MPAS_Time_Type), allocatable :: mpas_mpasout_times(:)
 
   !> Calendar type
   character(17)            :: calendar='                 '
