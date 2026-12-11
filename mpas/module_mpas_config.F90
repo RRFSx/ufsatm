@@ -77,9 +77,11 @@ module module_mpas_config
   character(len=256) :: stream_list_history=""
   character(len=256) :: stream_list_restart=""
   character(len=256) :: stream_list_diag=""
+  character(len=256) :: stream_list_mpasout=""
   integer :: stream_list_history_funit
   integer :: stream_list_restart_funit
   integer :: stream_list_diag_funit
+  integer :: stream_list_mpasout_funit
   
   !> MPAS tracer file (via UFSATM NML)
   character(len=256) :: tracer_filename="tracer_table"

@@ -29,6 +29,7 @@ module ufs_mpas_io
   use module_mpas_config,  only : stream_list_history, stream_list_history_funit
   use module_mpas_config,  only : stream_list_diag,    stream_list_diag_funit
   use module_mpas_config,  only : stream_list_restart, stream_list_restart_funit
+  use module_mpas_config,  only : stream_list_mpasout, stream_list_mpasout_funit
   use module_mpas_config,  only : TIMELEVEL_NOW
   use ufs_mpas_tools,      only : stringify
   use mpi_f08
@@ -55,6 +56,7 @@ module ufs_mpas_io
   integer, allocatable :: stream_list_history_indices(:)
   integer, allocatable :: stream_list_restart_indices(:)
   integer, allocatable :: stream_list_diag_indices(:)
+  integer, allocatable :: stream_list_mpasout_indices(:)
 
   !> #########################################################################################
   !> This list corresponds to the "lbc_in" stream in core_atmosphere/Registry.xml
@@ -277,11 +279,11 @@ module ufs_mpas_io
 
   !> #########################################################################################
   !> This list corresponds to the "output" stream in MPAS registry.
-  !> It consists of variables that are members of the "diag" structure.
-  !> Only variables that are specific to the "output" stream are included.
+  !> Standalone MPAS writes this stream as history.$Y-$M-$D_$h.$m.$s.nc.
+  !> The stream_list.atmosphere.output file selects which of these are written.
   !> #########################################################################################
   type(var_info_type), parameter :: history_var_info_list(*) = [ &
-  var_info_type('stoch_pattern_sppt'              , 'real',       2), &
+       var_info_type('stoch_pattern_sppt'              , 'real',       2), &
        var_info_type('Time'                            , 'real'      , 0), &
        var_info_type('initial_time'                    , 'character' , 0), &
        var_info_type('divergence'                      , 'real'      , 2), &
@@ -299,6 +301,308 @@ module ufs_mpas_io
        var_info_type('zz'                              , 'real'      , 2)  &
     ]
 
+  !> #########################################################################################
+  !> This list corresponds to the "da_state" stream in the MPAS registry.
+  !> Standalone MPAS writes this stream as mpasout.$Y-$M-$D_$h.$m.$s.nc.
+  !> The stream_list.atmosphere.da_state file selects which of these are written.
+  !> #########################################################################################
+  type(var_info_type), parameter :: mpasout_var_info_list(*) = [ &
+       var_info_type('scalars'                         , 'real'      , 3), &
+       var_info_type('initial_time'                    , 'character' , 0), &
+       var_info_type('xtime'                           , 'character' , 0), &
+       var_info_type('Time'                            , 'real'      , 0), &
+       var_info_type('u'                               , 'real'      , 2), &
+       var_info_type('w'                               , 'real'      , 2), &
+       var_info_type('rho_zz'                          , 'real'      , 2), &
+       var_info_type('theta_m'                         , 'real'      , 2), &
+       var_info_type('rho'                             , 'real'      , 2), &
+       var_info_type('pressure_p'                      , 'real'      , 2), &
+       var_info_type('pressure_base'                   , 'real'      , 2), &
+       var_info_type('theta'                           , 'real'      , 2), &
+       var_info_type('relhum'                          , 'real'      , 2), &
+       var_info_type('rho_base'                        , 'real'      , 2), &
+       var_info_type('theta_base'                      , 'real'      , 2), &
+       var_info_type('uReconstructZonal'               , 'real'      , 2), &
+       var_info_type('uReconstructMeridional'          , 'real'      , 2), &
+       var_info_type('circulation'                     , 'real'      , 2), &
+       var_info_type('exner'                           , 'real'      , 2), &
+       var_info_type('exner_base'                      , 'real'      , 2), &
+       var_info_type('rtheta_base'                     , 'real'      , 2), &
+       var_info_type('ru'                              , 'real'      , 2), &
+       var_info_type('ru_p'                            , 'real'      , 2), &
+       var_info_type('rw'                              , 'real'      , 2), &
+       var_info_type('rw_p'                            , 'real'      , 2), &
+       var_info_type('rtheta_p'                        , 'real'      , 2), &
+       var_info_type('rho_p'                           , 'real'      , 2), &
+       var_info_type('surface_pressure'                , 'real'      , 1), &
+       var_info_type('rainprod'                        , 'real'      , 2), &
+       var_info_type('evapprod'                        , 'real'      , 2), &
+       var_info_type('isltyp'                          , 'integer'   , 1), &
+       var_info_type('soilf'                           , 'real'      , 2), &
+       var_info_type('ivgtyp'                          , 'integer'   , 1), &
+       var_info_type('landusef'                        , 'real'      , 2), &
+       var_info_type('mminlu'                          , 'character' , 0), &
+       var_info_type('landmask'                        , 'integer'   , 1), &
+       var_info_type('shdmin'                          , 'real'      , 1), &
+       var_info_type('shdmax'                          , 'real'      , 1), &
+       var_info_type('snoalb'                          , 'real'      , 1), &
+       var_info_type('albedo12m'                       , 'real'      , 2), &
+       var_info_type('greenfrac'                       , 'real'      , 2), &
+       var_info_type('lai12m'                          , 'real'      , 2), &
+       var_info_type('cldfrac'                         , 'real'      , 2), &
+       var_info_type('re_cloud'                        , 'real'      , 2), &
+       var_info_type('re_ice'                          , 'real'      , 2), &
+       var_info_type('re_snow'                         , 'real'      , 2), &
+       var_info_type('nwfa2d'                          , 'real'      , 1), &
+       var_info_type('nifa2d'                          , 'real'      , 1), &
+       var_info_type('nt_c'                            , 'real'      , 1), &
+       var_info_type('mu_c'                            , 'real'      , 1), &
+       var_info_type('tend_sfc_pressure'               , 'real'      , 1), &
+       var_info_type('rt_diabatic_tend'                , 'real'      , 2), &
+       var_info_type('nsteps_accum'                    , 'real'      , 1), &
+       var_info_type('ndays_accum'                     , 'real'      , 1), &
+       var_info_type('tlag'                            , 'real'      , 2), &
+       var_info_type('tday_accum'                      , 'real'      , 1), &
+       var_info_type('tyear_mean'                      , 'real'      , 1), &
+       var_info_type('tyear_accum'                     , 'real'      , 1), &
+       var_info_type('refl10cm'                        , 'real'      , 2), &
+       var_info_type('refl10cm_max'                    , 'real'      , 1), &
+       var_info_type('rainc'                           , 'real'      , 1), &
+       var_info_type('rainnc'                          , 'real'      , 1), &
+       var_info_type('i_rainnc'                        , 'integer'   , 1), &
+       var_info_type('rainncv'                         , 'real'      , 1), &
+       var_info_type('snowncv'                         , 'real'      , 1), &
+       var_info_type('snownc'                          , 'real'      , 1), &
+       var_info_type('graupelncv'                      , 'real'      , 1), &
+       var_info_type('graupelnc'                       , 'real'      , 1), &
+       var_info_type('sr'                              , 'real'      , 1), &
+       var_info_type('i_rainc'                         , 'integer'   , 1), &
+       var_info_type('cuprec'                          , 'real'      , 1), &
+       var_info_type('raincv'                          , 'real'      , 1), &
+       var_info_type('nca'                             , 'real'      , 1), &
+       var_info_type('cubot'                           , 'real'      , 1), &
+       var_info_type('cutop'                           , 'real'      , 1), &
+       var_info_type('w0avg'                           , 'real'      , 2), &
+       var_info_type('qcg'                             , 'real'      , 1), &
+       var_info_type('sh3d'                            , 'real'      , 2), &
+       var_info_type('sm3d'                            , 'real'      , 2), &
+       var_info_type('qke'                             , 'real'      , 2), &
+       var_info_type('qke_adv'                         , 'real'      , 2), &
+       var_info_type('cov'                             , 'real'      , 2), &
+       var_info_type('qsq'                             , 'real'      , 2), &
+       var_info_type('tsq'                             , 'real'      , 2), &
+       var_info_type('tke_pbl'                         , 'real'      , 2), &
+       var_info_type('wstar'                           , 'real'      , 1), &
+       var_info_type('delta'                           , 'real'      , 1), &
+       var_info_type('el_pbl'                          , 'real'      , 2), &
+       var_info_type('edmf_a'                          , 'real'      , 2), &
+       var_info_type('edmf_w'                          , 'real'      , 2), &
+       var_info_type('edmf_qt'                         , 'real'      , 2), &
+       var_info_type('edmf_qc'                         , 'real'      , 2), &
+       var_info_type('edmf_thl'                        , 'real'      , 2), &
+       var_info_type('edmf_ent'                        , 'real'      , 2), &
+       var_info_type('sub_thl'                         , 'real'      , 2), &
+       var_info_type('sub_qv'                          , 'real'      , 2), &
+       var_info_type('det_thl'                         , 'real'      , 2), &
+       var_info_type('det_qv'                          , 'real'      , 2), &
+       var_info_type('cldfrac_bl'                      , 'real'      , 2), &
+       var_info_type('qc_bl'                           , 'real'      , 2), &
+       var_info_type('qi_bl'                           , 'real'      , 2), &
+       var_info_type('ch'                              , 'real'      , 1), &
+       var_info_type('kpbl'                            , 'integer'   , 1), &
+       var_info_type('hpbl'                            , 'real'      , 1), &
+       var_info_type('hfx'                             , 'real'      , 1), &
+       var_info_type('cldfrac_cu'                      , 'real'      , 2), &
+       var_info_type('refl10cm_cu'                     , 'real'      , 2), &
+       var_info_type('mol'                             , 'real'      , 1), &
+       var_info_type('qfx'                             , 'real'      , 1), &
+       var_info_type('qsfc'                            , 'real'      , 1), &
+       var_info_type('ustm'                            , 'real'      , 1), &
+       var_info_type('zol'                             , 'real'      , 1), &
+       var_info_type('br'                              , 'real'      , 1), &
+       var_info_type('cd'                              , 'real'      , 1), &
+       var_info_type('cda'                             , 'real'      , 1), &
+       var_info_type('chs'                             , 'real'      , 1), &
+       var_info_type('chs2'                            , 'real'      , 1), &
+       var_info_type('cqs2'                            , 'real'      , 1), &
+       var_info_type('cqs'                             , 'real'      , 1), &
+       var_info_type('ck'                              , 'real'      , 1), &
+       var_info_type('cka'                             , 'real'      , 1), &
+       var_info_type('cpm'                             , 'real'      , 1), &
+       var_info_type('flhc'                            , 'real'      , 1), &
+       var_info_type('flqc'                            , 'real'      , 1), &
+       var_info_type('gz1oz0'                          , 'real'      , 1), &
+       var_info_type('lh'                              , 'real'      , 1), &
+       var_info_type('psim'                            , 'real'      , 1), &
+       var_info_type('psih'                            , 'real'      , 1), &
+       var_info_type('qgh'                             , 'real'      , 1), &
+       var_info_type('regime'                          , 'real'      , 1), &
+       var_info_type('rmol'                            , 'real'      , 1), &
+       var_info_type('wspd'                            , 'real'      , 1), &
+       var_info_type('fh'                              , 'real'      , 1), &
+       var_info_type('fm'                              , 'real'      , 1), &
+       var_info_type('th2m'                            , 'real'      , 1), &
+       var_info_type('dusfcg'                          , 'real'      , 1), &
+       var_info_type('dvsfcg'                          , 'real'      , 1), &
+       var_info_type('dtaux3d'                         , 'real'      , 2), &
+       var_info_type('dtauy3d'                         , 'real'      , 2), &
+       var_info_type('rubldiff'                        , 'real'      , 2), &
+       var_info_type('rvbldiff'                        , 'real'      , 2), &
+       var_info_type('i_acswdnb'                       , 'integer'   , 1), &
+       var_info_type('i_acswdnbc'                      , 'integer'   , 1), &
+       var_info_type('i_acswdnt'                       , 'integer'   , 1), &
+       var_info_type('i_acswdntc'                      , 'integer'   , 1), &
+       var_info_type('i_acswupb'                       , 'integer'   , 1), &
+       var_info_type('i_acswupbc'                      , 'integer'   , 1), &
+       var_info_type('i_acswupt'                       , 'integer'   , 1), &
+       var_info_type('i_acswuptc'                      , 'integer'   , 1), &
+       var_info_type('acswdnb'                         , 'real'      , 1), &
+       var_info_type('acswdnbc'                        , 'real'      , 1), &
+       var_info_type('acswdnt'                         , 'real'      , 1), &
+       var_info_type('acswdntc'                        , 'real'      , 1), &
+       var_info_type('acswupb'                         , 'real'      , 1), &
+       var_info_type('acswupbc'                        , 'real'      , 1), &
+       var_info_type('acswupt'                         , 'real'      , 1), &
+       var_info_type('acswuptc'                        , 'real'      , 1), &
+       var_info_type('gsw'                             , 'real'      , 1), &
+       var_info_type('i_aclwdnb'                       , 'integer'   , 1), &
+       var_info_type('i_aclwdnbc'                      , 'integer'   , 1), &
+       var_info_type('i_aclwdnt'                       , 'integer'   , 1), &
+       var_info_type('i_aclwdntc'                      , 'integer'   , 1), &
+       var_info_type('i_aclwupb'                       , 'integer'   , 1), &
+       var_info_type('i_aclwupbc'                      , 'integer'   , 1), &
+       var_info_type('i_aclwupt'                       , 'integer'   , 1), &
+       var_info_type('i_aclwuptc'                      , 'integer'   , 1), &
+       var_info_type('aclwdnb'                         , 'real'      , 1), &
+       var_info_type('aclwdnbc'                        , 'real'      , 1), &
+       var_info_type('aclwdnt'                         , 'real'      , 1), &
+       var_info_type('aclwdntc'                        , 'real'      , 1), &
+       var_info_type('aclwupb'                         , 'real'      , 1), &
+       var_info_type('aclwupbc'                        , 'real'      , 1), &
+       var_info_type('aclwupt'                         , 'real'      , 1), &
+       var_info_type('aclwuptc'                        , 'real'      , 1), &
+       var_info_type('glw'                             , 'real'      , 1), &
+       var_info_type('o3clim'                          , 'real'      , 2), &
+       var_info_type('o3vmr'                           , 'real'      , 2), &
+       var_info_type('acsnom'                          , 'real'      , 1), &
+       var_info_type('acsnow'                          , 'real'      , 1), &
+       var_info_type('canwat'                          , 'real'      , 1), &
+       var_info_type('chklowq'                         , 'real'      , 1), &
+       var_info_type('grdflx'                          , 'real'      , 1), &
+       var_info_type('noahres'                         , 'real'      , 1), &
+       var_info_type('potevp'                          , 'real'      , 1), &
+       var_info_type('sfcrunoff'                       , 'real'      , 1), &
+       var_info_type('smstav'                          , 'real'      , 1), &
+       var_info_type('smstot'                          , 'real'      , 1), &
+       var_info_type('snopcx'                          , 'real'      , 1), &
+       var_info_type('snotime'                         , 'real'      , 1), &
+       var_info_type('sstsk'                           , 'real'      , 1), &
+       var_info_type('sstsk_dtc'                       , 'real'      , 1), &
+       var_info_type('sstsk_dtw'                       , 'real'      , 1), &
+       var_info_type('udrunoff'                        , 'real'      , 1), &
+       var_info_type('rhosnf'                          , 'real'      , 1), &
+       var_info_type('precipfr'                        , 'real'      , 1), &
+       var_info_type('qsg'                             , 'real'      , 1), &
+       var_info_type('qvg'                             , 'real'      , 1), &
+       var_info_type('dew'                             , 'real'      , 1), &
+       var_info_type('soilt1'                          , 'real'      , 1), &
+       var_info_type('tsnav'                           , 'real'      , 1), &
+       var_info_type('acrunoff'                        , 'real'      , 1), &
+       var_info_type('snowfallac'                      , 'real'      , 1), &
+       var_info_type('smfr3d'                          , 'real'      , 2), &
+       var_info_type('k22_shallow'                     , 'integer'   , 1), &
+       var_info_type('kbcon_shallow'                   , 'integer'   , 1), &
+       var_info_type('ktop_shallow'                    , 'integer'   , 1), &
+       var_info_type('ktop_deep'                       , 'integer'   , 1), &
+       var_info_type('xmb_total'                       , 'real'      , 1), &
+       var_info_type('xmb_shallow'                     , 'real'      , 1), &
+       var_info_type('qc_cu'                           , 'real'      , 2), &
+       var_info_type('qi_cu'                           , 'real'      , 2), &
+       var_info_type('rthmpten'                        , 'real'      , 2), &
+       var_info_type('rqvmpten'                        , 'real'      , 2), &
+       var_info_type('rqcmpten'                        , 'real'      , 2), &
+       var_info_type('rqrmpten'                        , 'real'      , 2), &
+       var_info_type('rqimpten'                        , 'real'      , 2), &
+       var_info_type('rqsmpten'                        , 'real'      , 2), &
+       var_info_type('rqgmpten'                        , 'real'      , 2), &
+       var_info_type('rncmpten'                        , 'real'      , 2), &
+       var_info_type('rnimpten'                        , 'real'      , 2), &
+       var_info_type('rnrmpten'                        , 'real'      , 2), &
+       var_info_type('rnifampten'                      , 'real'      , 2), &
+       var_info_type('rnwfampten'                      , 'real'      , 2), &
+       var_info_type('rthcuten'                        , 'real'      , 2), &
+       var_info_type('rqvcuten'                        , 'real'      , 2), &
+       var_info_type('rqccuten'                        , 'real'      , 2), &
+       var_info_type('rqicuten'                        , 'real'      , 2), &
+       var_info_type('rqrcuten'                        , 'real'      , 2), &
+       var_info_type('rqscuten'                        , 'real'      , 2), &
+       var_info_type('rqvdynten'                       , 'real'      , 2), &
+       var_info_type('rthdynten'                       , 'real'      , 2), &
+       var_info_type('rucuten'                         , 'real'      , 2), &
+       var_info_type('rvcuten'                         , 'real'      , 2), &
+       var_info_type('rublten'                         , 'real'      , 2), &
+       var_info_type('rvblten'                         , 'real'      , 2), &
+       var_info_type('rthblten'                        , 'real'      , 2), &
+       var_info_type('rqvblten'                        , 'real'      , 2), &
+       var_info_type('rqcblten'                        , 'real'      , 2), &
+       var_info_type('rqiblten'                        , 'real'      , 2), &
+       var_info_type('rqsblten'                        , 'real'      , 2), &
+       var_info_type('rncblten'                        , 'real'      , 2), &
+       var_info_type('rniblten'                        , 'real'      , 2), &
+       var_info_type('rnifablten'                      , 'real'      , 2), &
+       var_info_type('rnwfablten'                      , 'real'      , 2), &
+       var_info_type('rthratensw'                      , 'real'      , 2), &
+       var_info_type('rthratenlw'                      , 'real'      , 2), &
+       var_info_type('vcpool'                          , 'real'      , 1), &
+       var_info_type('sub3d_rthcuten'                  , 'real'      , 2), &
+       var_info_type('sub3d_rqvcuten'                  , 'real'      , 2), &
+       var_info_type('sub3d_rucuten'                   , 'real'      , 2), &
+       var_info_type('sub3d_rvcuten'                   , 'real'      , 2), &
+       var_info_type('sigma_deep'                      , 'real'      , 1), &
+       var_info_type('smcrel'                          , 'real'      , 2), &
+       var_info_type('t_oml'                           , 'real'      , 1), &
+       var_info_type('t_oml_initial'                   , 'real'      , 1), &
+       var_info_type('t_oml_200m_initial'              , 'real'      , 1), &
+       var_info_type('h_oml'                           , 'real'      , 1), &
+       var_info_type('hu_oml'                          , 'real'      , 1), &
+       var_info_type('hv_oml'                          , 'real'      , 1), &
+       var_info_type('lai'                             , 'real'      , 1), &
+       var_info_type('isice_lu'                        , 'integer'   , 0), &
+       var_info_type('iswater_lu'                      , 'integer'   , 0), &
+       var_info_type('sfc_albbck'                      , 'real'      , 1), &
+       var_info_type('sfc_albedo'                      , 'real'      , 1), &
+       var_info_type('sfc_emibck'                      , 'real'      , 1), &
+       var_info_type('mavail'                          , 'real'      , 1), &
+       var_info_type('sfc_emiss'                       , 'real'      , 1), &
+       var_info_type('thc'                             , 'real'      , 1), &
+       var_info_type('ust'                             , 'real'      , 1), &
+       var_info_type('xicem'                           , 'real'      , 1), &
+       var_info_type('z0'                              , 'real'      , 1), &
+       var_info_type('znt'                             , 'real'      , 1), &
+       var_info_type('skintemp'                        , 'real'      , 1), &
+       var_info_type('snow'                            , 'real'      , 1), &
+       var_info_type('snowc'                           , 'real'      , 1), &
+       var_info_type('snowh'                           , 'real'      , 1), &
+       var_info_type('sst'                             , 'real'      , 1), &
+       var_info_type('tmn'                             , 'real'      , 1), &
+       var_info_type('vegfra'                          , 'real'      , 1), &
+       var_info_type('seaice'                          , 'real'      , 1), &
+       var_info_type('xice'                            , 'real'      , 1), &
+       var_info_type('xland'                           , 'real'      , 1), &
+       var_info_type('u10'                             , 'real'      , 1), &
+       var_info_type('v10'                             , 'real'      , 1), &
+       var_info_type('q2'                              , 'real'      , 1), &
+       var_info_type('t2m'                             , 'real'      , 1), &
+       var_info_type('precipw'                         , 'real'      , 1), &
+       var_info_type('dzs'                             , 'real'      , 2), &
+       var_info_type('zs'                              , 'real'      , 2), &
+       var_info_type('ter'                             , 'real'      , 1), &
+       var_info_type('sh2o'                            , 'real'      , 2), &
+       var_info_type('smois'                           , 'real'      , 2), &
+       var_info_type('tslb'                            , 'real'      , 2), &
+       var_info_type('h_oml_initial'                   , 'real'      , 1)  &
+    ]
+  
   !> #########################################################################################
   !> This list contains physics diagnostics.
   !> It consists of variables that are members of the MPAS "diag_phys" structure.
@@ -1118,7 +1422,7 @@ contains
     integer, intent(inout) :: funit
     character(len=*), intent(in) :: stream_name
     integer :: nvars, ivar, io, i, nvar_av, count, mpierr
-    integer :: nvars_hist, nvars_rstr,nvars_diag
+    integer :: nvars_hist, nvars_rstr,nvars_diag,nvars_mpasout
     logical :: file_exists, found
     character(len=128) :: line_buffer
     character(len=128), allocatable :: var_list(:)
@@ -1148,6 +1452,9 @@ contains
     case ('diag_phys')
        allocate(var_info_list, source=diag_phys_var_info_list)
        nvars_diag = size(diag_phys_var_info_list)
+    case ('mpasout')
+       allocate(var_info_list, source=mpasout_var_info_list)
+       nvars_diag = size(mpasout_var_info_list)
     end select
 
     ! On master process...
@@ -1225,6 +1532,9 @@ contains
     case ('diag_phys')
        nvars_diag = nvars
        call mpi_bcast(nvars_diag, 1, MPI_INTEGER, master, mpicomm, mpierr)
+    case ('mpasout')
+       nvars_mpasout = nvars
+       call mpi_bcast(nvars_diag, 1, MPI_INTEGER, master, mpicomm, mpierr)
     end select
     
     ! Allocate
@@ -1235,6 +1545,8 @@ contains
        allocate(stream_list_history_indices(nvars_hist))
     case ('diag_phys')
        allocate(stream_list_diag_indices(nvars_diag))
+    case ('mpasout')
+       allocate(stream_list_diag_indices(nvars_mpasout))
     end select
     
     ! Set
@@ -1246,7 +1558,10 @@ contains
           stream_list_history_indices = indices
        case ('diag_phys')
           stream_list_diag_indices = indices
+       case ('mpasouts')
+          stream_list_mpasout_indices = indices
        end select
+       
     end if
     
     ! Broadcast data
@@ -1257,6 +1572,8 @@ contains
        call mpi_bcast(stream_list_history_indices, nvars_hist, MPI_INTEGER, master, mpicomm, mpierr)
     case ('diag_phys')
        call mpi_bcast(stream_list_diag_indices,    nvars_diag, MPI_INTEGER, master, mpicomm, mpierr)
+    case ('mpasout')
+       call mpi_bcast(stream_list_mpasout_indices, nvars_mpasout, MPI_INTEGER, master, mpicomm, mpierr)
     end select
 
   end subroutine read_stream_list
@@ -1291,6 +1608,8 @@ contains
        filename = 'input.'//trim(timestamp)//'.nc'
     else if (trim(stream_name) == "diag_phys") then
        filename = 'diag_phys.'//trim(timestamp)//'.nc'
+    else if (trim(stream_name) == "mpasout") then
+       filename = 'mpasout.'//trim(timestamp)//'.nc'
     else
        stop "Invalid stream_name to ufs_mpas_write: stream_name =" &
             //trim(stream_name)
@@ -2449,6 +2768,8 @@ contains
       else
          allocate(var_info_list, source=diag_phys_var_info_list)
       end if
+   case ('mpasout')
+      allocate(var_info_list, source=mpasout_var_info_list)
    case default
       allocate(var_info_list(0))
 
@@ -2498,6 +2819,13 @@ contains
 
       if (any(var_name_list == trim(adjustl(stream_name_fragment)))) then
          var_info_list_buffer = pack(diag_phys_var_info_list, var_name_list == trim(adjustl(stream_name_fragment)))
+         var_info_list = [var_info_list, var_info_list_buffer]
+      end if
+
+      var_name_list = mpasout_var_info_list % name
+
+      if (any(var_name_list == trim(adjustl(stream_name_fragment)))) then
+         var_info_list_buffer = pack(mpasout_var_info_list, var_name_list == trim(adjustl(stream_name_fragment)))
          var_info_list = [var_info_list, var_info_list_buffer]
       end if
    end select
