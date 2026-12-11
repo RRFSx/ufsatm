@@ -106,7 +106,7 @@ contains
   subroutine atmos_model_init(Atmos, mpicomm, calendar, CurrTime, StartTime, StopTime)
     use ufs_mpas_subdriver,     only : ufs_mpas_init
     use ufs_mpas_io,            only : ufs_mpas_open_init, ufs_mpas_init_lbc, ufs_mpas_open_oro
-    use ufs_mpas_io,            only : ufs_mpas_read_stream_lists, ufs_mpas_landuse_read
+    use ufs_mpas_io,            only : ufs_mpas_read_stream_lists, ufs_mpas_landuse_read, ufs_mpas_init_mpasout
     use atmos_coupling_mod,     only : ufs_mpas_to_physics, ufs_mpas_grid_to_physics, ufs_mpas_sfc_to_physics
     use atmos_coupling_mod,     only : ufs_mpas_landuse_update, ufs_mpas_gwd_to_physics, ufs_mpas_surface_update
     use atmos_coupling_mod,     only : ufs_mpas_reference_pressure
@@ -332,6 +332,7 @@ contains
     ! we are calling the physics before the MPAS dynamical core.
     call ufs_mpas_grid_to_physics(grid)
     call ufs_mpas_sfc_to_physics(surface, control)
+    call ufs_mpas_init_mpasout() ! Set the invariant mpasout fields.
     call ufs_mpas_gwd_to_physics(control, surface)
     call ufs_mpas_to_physics(statein, stateout, surface, radiation, mpas_from_ufs_cnst)
 
@@ -539,12 +540,16 @@ contains
   !>
   !> #########################################################################################
   subroutine atmos_model_output(Atmos)
-    use ufs_mpas_io,        only : ufs_mpas_phys_diag
-    use ufs_mpas_subdriver, only : ufs_mpas_write_streams
+    use ufs_mpas_io,        only : ufs_mpas_phys_diag, ufs_mpas_fill_mpasout
+    use ufs_mpas_subdriver, only : ufs_mpas_write_streams, ufs_mpas_mpasout_due
     type (atmos_control_type), intent(inout) :: Atmos
     character(len=*), parameter :: subname = 'atmos_model::atmos_model_output'
     if (.not. dycore_only) then
        call ufs_mpas_phys_diag(statein, control, radiation, diag, tbd, surface)
+       ! Write mpasout (da_state) file.
+       if (ufs_mpas_mpasout_due()) then
+          call ufs_mpas_fill_mpasout(statein, control, diag, surface, coupling)
+       endif
     endif
     call ufs_mpas_write_streams(outClock, debug, phys_diag)
   end subroutine atmos_model_output

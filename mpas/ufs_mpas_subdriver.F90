@@ -42,6 +42,7 @@ module ufs_mpas_subdriver
   public :: ufs_mpas_init
   public :: ufs_mpas_run
   public :: ufs_mpas_write_streams
+  public :: ufs_mpas_mpasout_due
 
   logical :: init_lbc    = .true.
 
@@ -699,6 +700,24 @@ contains
   end subroutine ufs_mpas_run
 
   !> #########################################################################################
+  !> Returns .true. when the next ufs_mpas_write_streams call will write an mpasout file.
+  !>
+  !> #########################################################################################
+  logical function ufs_mpas_mpasout_due()
+    use mpas_derived_types, only : mpas_Time_type
+    use mpas_timekeeping,   only : mpas_get_clock_time, mpas_NOW, operator(.EQ.)
+    type (mpas_Time_type) :: timeNow
+    integer :: ierr
+
+    ufs_mpas_mpasout_due = .false.
+    if (.not. allocated(mpas_mpasout_times)) return
+    if (mpasout_file_index > size(mpas_mpasout_times)) return
+    timeNow = mpas_get_clock_time(clock, mpas_NOW, ierr=ierr)
+    if (ierr /= 0) return
+    ufs_mpas_mpasout_due = (timeNow .EQ. mpas_mpasout_times(mpasout_file_index))
+  end function ufs_mpas_mpasout_due
+
+  !> #########################################################################################
   !> Procedure  to write MPAS output/diag_phys/restart streams
   !>
   !> #########################################################################################
@@ -753,8 +772,8 @@ contains
     end if
 
     ! da_state (mpasout) stream
-    ! The mpasout-only fields (registry fields not otherwise maintained by UFS-MPAS) must be
-    ! filled using CCPP data before this write.
+    ! The mpasout-only fields are filled from the CCPP data (ufs_mpas_fill_mpasout) in
+    ! atmos_model_output before this call.
     if (allocated(mpas_mpasout_times)) then
        if (mpasout_file_index <= size(mpas_mpasout_times)) then
           if (timeNow .EQ. mpas_mpasout_times(mpasout_file_index)) then
