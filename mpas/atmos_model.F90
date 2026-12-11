@@ -339,7 +339,8 @@ contains
     !> Read and initialize landuse fields needed by surface physics.
     call ufs_mpas_landuse_read(mpicomm, me, master)
     call ESMF_TimeGet(CurrTime, dayOfYear=doyc, rc=rc)
-    ! Stock MPAS skips the per-cell surface-property initialization when cycling
+
+    ! Standalone MPAS skips the per-cell surface-property initialization when cycling
     ! (config_do_DAcycling): the warm-start file already holds those fields.
     if (.not. warm_start) call ufs_mpas_landuse_update(doyc)
     doyc = -999

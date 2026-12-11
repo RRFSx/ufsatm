@@ -776,7 +776,7 @@ contains
   !> Call after the "input" and "sfc_input" streams have been read, so the file's values
   !> replace those from the IC file, and before atm_mpas_init_block, which rebuilds the
   !> coupled fields (rho_zz, theta_m, ru, rw, ...) from u, w, theta, rho and the scalars,
-  !> as stock MPAS does when config_do_DAcycling = .true.
+  !> as standalone MPAS does when config_do_DAcycling = .true.
   !> The fields read are those in mpasout_var_info_list, or the stream_list_mpasout subset.
   !> #########################################################################################
   subroutine ufs_mpas_read_warm_start(debug)
@@ -1461,9 +1461,9 @@ contains
   !> #########################################################################################
   subroutine ufs_mpas_init_mpasout(warm_start)
     use mpas_derived_types, only : mpas_pool_type
+    use mpas_pool_routines, only : mpas_pool_get_subpool, mpas_pool_get_dimension, mpas_pool_get_array
     ! Arguments
     logical, intent(in) :: warm_start   ! .true. when sstsk and mavail were read from mpasout
-    use mpas_pool_routines, only : mpas_pool_get_subpool, mpas_pool_get_dimension, mpas_pool_get_array
     ! Locals
     type(mpas_pool_type), pointer :: diag_phys, sfc_input
     real(RKIND), pointer :: tmn(:), sst(:), tlag(:,:), tyear_mean(:), sstsk(:), chklowq(:), mavail(:)
@@ -1484,11 +1484,11 @@ contains
     call mpas_pool_get_array(diag_phys, 'mavail',     mavail)
 
     do iCol = 1, nCellsSolve
-       ! Stock mpas_atmphys_init resets these unless config_do_restart, i.e. also when cycling.
+       ! Standalone mpas_atmphys_init resets these unless config_do_restart, i.e. also when cycling.
        tlag(1:nLags,iCol) = tmn(iCol)
        tyear_mean(iCol)   = tmn(iCol)
        chklowq(iCol)      = 1._RKIND     ! RUC sets chklowq = 1
-       ! Stock skips these when cycling (config_do_DAcycling); a warm start keeps the file values.
+       ! Standalone skips these when cycling (config_do_DAcycling); a warm start keeps the file values.
        if (.not. warm_start) then
           sstsk(iCol)  = sst(iCol)
           mavail(iCol) = 1._RKIND        ! water value; ufs_mpas_phys_diag overwrites land
@@ -1699,7 +1699,7 @@ contains
           psfc      = real(statein % pgr(iCol),  RKIND)
           qsg(iCol) = qsat_mr(tsk, psfc)
 
-          ! Runoff (GFS accumulators: zeroed every fhzero hours; stock is a run total)
+          ! Runoff (GFS accumulators: zeroed every fhzero hours; standalone is a run total)
           sfcrunoff(iCol) = diagnostics % srunoff(iCol)
           acrunoff(iCol)  = diagnostics % runoff(iCol)
           udrunoff(iCol)  = diagnostics % runoff(iCol) - diagnostics % srunoff(iCol)
@@ -1710,7 +1710,7 @@ contains
                                    diagnostics % ice(iCol))
 
           ! ------------------------------------------------------------------------------
-          ! Radiation (values from the last radiation call, as in stock)
+          ! Radiation (values from the last radiation call, as in standalone)
           ! ------------------------------------------------------------------------------
           gsw(iCol) = coupling % sfcnsw(iCol)
           glw(iCol) = coupling % sfcdlw(iCol)
