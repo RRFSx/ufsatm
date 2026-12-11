@@ -16,6 +16,7 @@ module atmos_coupling_mod
   public :: ufs_mpas_to_microphysics
   public :: ufs_mpas_grid_to_physics
   public :: ufs_mpas_sfc_to_physics
+  public :: ufs_mpas_warm_start_to_physics
   public :: ufs_mpas_sfc_rad_update
   public :: ufs_mpas_landuse_update
   public :: ufs_mpas_gwd_to_physics
@@ -1024,6 +1025,186 @@ contains
 
 
   end subroutine ufs_mpas_sfc_to_physics
+
+  !> #########################################################################################
+  !> Procedure to populate the CCPP data containers for a warm start (cycling) from the
+  !> mpasout (da_state) fields read into the MPAS pools (ufs_mpas_read_warm_start).
+  !>
+  !> ufs_mpas_sfc_to_physics already copies the sfc_input fields (soil state, snow, canopy,
+  !> skin temperature, sea ice, albedo, emissivity, roughness). This procedure copies the
+  !> rest of the physics state that the schemes keep between time steps and that a restart
+  !> (control%restart = .true., lsm_cold_start = .false.) no longer initializes:
+  !>   - RUC LSM: frozen soil moisture, snow temperature, surface moisture, snowfall density
+  !>              and accumulations, leaf area index, soil wetness, sea-ice temperatures
+  !>   - MYNN surface layer: u*, stability functions, exchange coefficients, fluxes, 2 m fields
+  !>   - MYNN-EDMF: qke, tsq, qsq, cov, mixing length, subgrid clouds, PBL height
+  !>   - TEMPO: effective radii (used by radiation before the first microphysics call)
+  !>
+  !> Call after ufs_mpas_sfc_to_physics and ufs_mpas_to_physics (for the air density).
+  !> #########################################################################################
+  subroutine ufs_mpas_warm_start_to_physics(control, statein, surface, tbd)
+    use GFS_typedefs,         only : GFS_control_type, GFS_statein_type, GFS_sfcprop_type, GFS_tbd_type
+    use mpas_derived_types,   only : mpas_pool_type
+    use mpas_pool_routines,   only : mpas_pool_get_subpool, mpas_pool_get_dimension, mpas_pool_get_array
+
+    ! Arguments
+    type(GFS_control_type), intent(in)    :: control
+    type(GFS_statein_type), intent(in)    :: statein
+    type(GFS_sfcprop_type), intent(inout) :: surface
+    type(GFS_tbd_type),     intent(inout) :: tbd
+    ! Locals
+    type(mpas_pool_type), pointer :: sfc_input, diag_phys
+    integer, pointer :: nThreads, cellSolveThreadStart(:), cellSolveThreadEnd(:), nSoilLevels, nVertLevels
+    integer, pointer :: kpbl(:)
+    real(RKIND), pointer :: tslb(:,:), smfr3d(:,:)
+    real(RKIND), pointer :: rhosnf(:), soilt1(:), qvg(:), qcg(:), acsnow(:), snowfallac(:), lai(:), mavail(:)
+    real(RKIND), pointer :: ust(:), ustm(:), fm(:), fh(:), flhc(:), flqc(:), chs2(:), cqs2(:)
+    real(RKIND), pointer :: zol(:), mol(:), rmol(:), lh(:), qsfc(:), hfx(:), qfx(:), t2m(:), q2(:), th2m(:)
+    real(RKIND), pointer :: qke(:,:), tsq(:,:), qsq(:,:), cov(:,:), el_pbl(:,:)
+    real(RKIND), pointer :: cldfrac_bl(:,:), qc_bl(:,:), qi_bl(:,:), hpbl(:)
+    real(RKIND), pointer :: re_cloud(:,:), re_ice(:,:), re_snow(:,:)
+    integer :: iCol, ithread, nsoil, nlev, nice
+    real(RKIND) :: rho_sfc
+    real(RKIND), parameter :: cp = 1004.5_RKIND, rd = 287.05_RKIND, m2um = 1.e6_RKIND
+    character(len=*), parameter :: subname = 'atmos_coupling::ufs_mpas_warm_start_to_physics'
+
+    ! Get openMP information and dimensions
+    call mpas_pool_get_dimension(domain_ptr % blocklist % dimensions, 'nThreads',             nThreads)
+    call mpas_pool_get_dimension(domain_ptr % blocklist % dimensions, 'cellSolveThreadStart', cellSolveThreadStart)
+    call mpas_pool_get_dimension(domain_ptr % blocklist % dimensions, 'cellSolveThreadEnd',   cellSolveThreadEnd)
+    call mpas_pool_get_dimension(domain_ptr % blocklist % dimensions, 'nSoilLevels',          nSoilLevels)
+    call mpas_pool_get_dimension(domain_ptr % blocklist % dimensions, 'nVertLevels',          nVertLevels)
+
+    ! Access MPAS data pools
+    call mpas_pool_get_subpool(domain_ptr % blocklist % structs, 'sfc_input',    sfc_input)
+    call mpas_pool_get_subpool(domain_ptr % blocklist % structs, 'diag_physics', diag_phys)
+
+    call mpas_pool_get_array(sfc_input, 'tslb',       tslb)
+    call mpas_pool_get_array(diag_phys, 'smfr3d',     smfr3d)
+    call mpas_pool_get_array(diag_phys, 'rhosnf',     rhosnf)
+    call mpas_pool_get_array(diag_phys, 'soilt1',     soilt1)
+    call mpas_pool_get_array(diag_phys, 'qvg',        qvg)
+    call mpas_pool_get_array(diag_phys, 'qcg',        qcg)
+    call mpas_pool_get_array(diag_phys, 'acsnow',     acsnow)
+    call mpas_pool_get_array(diag_phys, 'snowfallac', snowfallac)
+    call mpas_pool_get_array(diag_phys, 'lai',        lai)
+    call mpas_pool_get_array(diag_phys, 'mavail',     mavail)
+    call mpas_pool_get_array(diag_phys, 'ust',        ust)
+    call mpas_pool_get_array(diag_phys, 'ustm',       ustm)
+    call mpas_pool_get_array(diag_phys, 'fm',         fm)
+    call mpas_pool_get_array(diag_phys, 'fh',         fh)
+    call mpas_pool_get_array(diag_phys, 'flhc',       flhc)
+    call mpas_pool_get_array(diag_phys, 'flqc',       flqc)
+    call mpas_pool_get_array(diag_phys, 'chs2',       chs2)
+    call mpas_pool_get_array(diag_phys, 'cqs2',       cqs2)
+    call mpas_pool_get_array(diag_phys, 'zol',        zol)
+    call mpas_pool_get_array(diag_phys, 'mol',        mol)
+    call mpas_pool_get_array(diag_phys, 'rmol',       rmol)
+    call mpas_pool_get_array(diag_phys, 'lh',         lh)
+    call mpas_pool_get_array(diag_phys, 'qsfc',       qsfc)
+    call mpas_pool_get_array(diag_phys, 'hfx',        hfx)
+    call mpas_pool_get_array(diag_phys, 'qfx',        qfx)
+    call mpas_pool_get_array(diag_phys, 't2m',        t2m)
+    call mpas_pool_get_array(diag_phys, 'q2',         q2)
+    call mpas_pool_get_array(diag_phys, 'th2m',       th2m)
+    call mpas_pool_get_array(diag_phys, 'qke',        qke)
+    call mpas_pool_get_array(diag_phys, 'tsq',        tsq)
+    call mpas_pool_get_array(diag_phys, 'qsq',        qsq)
+    call mpas_pool_get_array(diag_phys, 'cov',        cov)
+    call mpas_pool_get_array(diag_phys, 'el_pbl',     el_pbl)
+    call mpas_pool_get_array(diag_phys, 'cldfrac_bl', cldfrac_bl)
+    call mpas_pool_get_array(diag_phys, 'qc_bl',      qc_bl)
+    call mpas_pool_get_array(diag_phys, 'qi_bl',      qi_bl)
+    call mpas_pool_get_array(diag_phys, 'hpbl',       hpbl)
+    call mpas_pool_get_array(diag_phys, 'kpbl',       kpbl)
+    call mpas_pool_get_array(diag_phys, 're_cloud',   re_cloud)
+    call mpas_pool_get_array(diag_phys, 're_ice',     re_ice)
+    call mpas_pool_get_array(diag_phys, 're_snow',    re_snow)
+
+    nlev = min(nVertLevels, control % levs)
+
+    do ithread = 1, nThreads
+       do iCol = cellSolveThreadStart(ithread), cellSolveThreadEnd(ithread)
+
+          ! --------------------------------------------------------------------------------
+          ! RUC land-surface model. RUC keeps separate land and ice values; the mpasout file
+          ! holds the value for the cell's surface type, so both are set from it.
+          ! --------------------------------------------------------------------------------
+          if (control % lsm == control % lsm_ruc) then
+             nsoil = min(nSoilLevels, control % lsoil_lsm)
+             surface % keepsmfr(iCol,1:nsoil) = smfr3d(1:nsoil,iCol)
+             surface % rhofr(iCol)            = rhosnf(iCol)
+             surface % tsnow_land(iCol)       = soilt1(iCol)
+             surface % tsnow_ice(iCol)        = soilt1(iCol)
+             surface % qwv_surf_land(iCol)    = qvg(iCol)
+             surface % qwv_surf_ice(iCol)     = qvg(iCol)
+             surface % clw_surf_land(iCol)    = qcg(iCol)
+             surface % clw_surf_ice(iCol)     = qcg(iCol)
+             surface % acsnow_land(iCol)      = acsnow(iCol)
+             surface % acsnow_ice(iCol)       = acsnow(iCol)
+             surface % snowfallac_land(iCol)  = snowfallac(iCol)
+             surface % snowfallac_ice(iCol)   = snowfallac(iCol)
+             surface % xlaixy(iCol)           = lai(iCol)
+             if (nint(surface % slmsk(iCol)) == 1) surface % wetness(iCol) = mavail(iCol)
+             ! Sea-ice temperatures are not in mpasout: set them from the soil temperature,
+             ! as lsm_ruc_init does on a cold start.
+             nice = min(control % kice, nSoilLevels)
+             surface % tiice(iCol,1:nice) = tslb(1:nice,iCol)
+          end if
+
+          ! --------------------------------------------------------------------------------
+          ! MYNN surface layer
+          ! --------------------------------------------------------------------------------
+          rho_sfc = real(statein % prsl(iCol,1), RKIND) / (rd * real(statein % tgrs(iCol,1), RKIND) * &
+                    (1._RKIND + 0.608_RKIND*real(statein % qgrs(iCol,1,control % ntqv), RKIND)))
+          surface % uustar(iCol) = ust(iCol)
+          surface % ffmm(iCol)   = fm(iCol)
+          surface % ffhh(iCol)   = fh(iCol)
+          surface % qss(iCol)    = qsfc(iCol)
+          surface % hflx(iCol)   = hfx(iCol) / (rho_sfc * cp)   ! W m-2        -> K m s-1
+          surface % evap(iCol)   = qfx(iCol) / rho_sfc          ! kg m-2 s-1   -> kg kg-1 m s-1
+          surface % t2m(iCol)    = t2m(iCol)
+          surface % q2m(iCol)    = q2(iCol)
+          surface % th2m(iCol)   = th2m(iCol)
+          surface % flhc(iCol)   = flhc(iCol)
+          surface % flqc(iCol)   = flqc(iCol)
+          if (control % do_mynnsfclay) then
+             surface % ustm(iCol) = ustm(iCol)
+             surface % chs2(iCol) = chs2(iCol)
+             surface % cqs2(iCol) = cqs2(iCol)
+             surface % zol(iCol)  = zol(iCol)
+             surface % mol(iCol)  = mol(iCol)
+             surface % rmol(iCol) = rmol(iCol)
+             surface % lh(iCol)   = lh(iCol)
+          end if
+
+          ! --------------------------------------------------------------------------------
+          ! MYNN-EDMF PBL
+          ! --------------------------------------------------------------------------------
+          if (control % do_mynnedmf) then
+             tbd % qke(iCol,1:nlev)       = qke(1:nlev,iCol)
+             tbd % tsq(iCol,1:nlev)       = tsq(1:nlev,iCol)
+             tbd % qsq(iCol,1:nlev)       = qsq(1:nlev,iCol)
+             tbd % cov(iCol,1:nlev)       = cov(1:nlev,iCol)
+             tbd % el_pbl(iCol,1:nlev)    = el_pbl(1:nlev,iCol)
+             tbd % cldfra_bl(iCol,1:nlev) = cldfrac_bl(1:nlev,iCol)
+             tbd % qc_bl(iCol,1:nlev)     = qc_bl(1:nlev,iCol)
+             tbd % qi_bl(iCol,1:nlev)     = qi_bl(1:nlev,iCol)
+          end if
+          tbd % hpbl(iCol) = hpbl(iCol)
+          tbd % kpbl(iCol) = kpbl(iCol)
+
+          ! --------------------------------------------------------------------------------
+          ! Effective radii (m -> micron) for radiation before the first microphysics call
+          ! --------------------------------------------------------------------------------
+          if (control % nleffr > 0) tbd % phy_f3d(iCol,1:nlev,control % nleffr) = m2um * re_cloud(1:nlev,iCol)
+          if (control % nieffr > 0) tbd % phy_f3d(iCol,1:nlev,control % nieffr) = m2um * re_ice(1:nlev,iCol)
+          if (control % nseffr > 0) tbd % phy_f3d(iCol,1:nlev,control % nseffr) = m2um * re_snow(1:nlev,iCol)
+
+       end do
+    end do
+
+  end subroutine ufs_mpas_warm_start_to_physics
 
   !> #########################################################################################
   !> Feed RUC's snow/ice-aware albedo and emissivity back to MPAS sfc_albedo / sfc_emiss,

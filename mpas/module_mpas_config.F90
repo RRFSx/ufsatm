@@ -62,6 +62,10 @@ module module_mpas_config
   !> MPAS Initial Condition file (via UFSATM NML)
   character(len=256) :: ic_filename=""
 
+  !> Warm start (cycling) from an mpasout (da_state) file (via UFSATM NML)
+  logical            :: warm_start = .false.
+  character(len=256) :: warm_start_filename = "mpasout.nc"
+
   !> MPAS Lateral Boundary Condition file(s) (via UFSATM NML)
   integer, parameter :: max_lbc_files = 1000
   character(len=256) :: lbc_filename(max_lbc_files) = ""
@@ -113,6 +117,7 @@ module module_mpas_config
   type(file_desc_t), target :: pioid_oro
   type(file_desc_t), target :: pioid_output
   type(file_desc_t), target :: pioid_restart
+  type(file_desc_t), target :: pioid_mpasout
   type(io_desc_t) :: pio_iodesc
   integer :: pio_iotype
   integer :: pio_ioformat

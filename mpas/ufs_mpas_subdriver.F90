@@ -20,6 +20,7 @@ module ufs_mpas_subdriver
   use mpas_derived_types, only : MPAS_LOG_ERR, MPAS_LOG_CRIT
   use mpas_log,           only : mpas_log_write
   use module_mpas_config, only : pioid_ic, pioid_restart, oro_filename
+  use module_mpas_config, only : warm_start
   use module_mpas_config, only : fcst_mpi_comm
   use module_mpas_config, only : zref, zref_edge, sphere_radius, pref, pref_edge
   use module_mpas_config, only : maxNCells, maxEdges, nVertLevels
@@ -166,7 +167,7 @@ contains
     ! Set other MPAS required configuration information.
     call mpas_pool_add_config(domain_ptr % configs, 'config_restart_timestamp_name',  'restart_timestamp')
     call mpas_pool_add_config(domain_ptr % configs, 'config_IAU_option',              'off')
-    call mpas_pool_add_config(domain_ptr % configs, 'config_do_DAcycling',            .false.)
+    call mpas_pool_add_config(domain_ptr % configs, 'config_do_DAcycling',            warm_start)
     call mpas_pool_add_config(domain_ptr % configs, 'config_halo_exch_method',        'mpas_halo')
     call mpas_pool_add_config(domain_ptr % configs, 'config_gpu_aware_mpi',           .false.)
     call mpas_pool_add_config(domain_ptr % configs, 'config_mix_scalars',             .false.)
@@ -303,6 +304,13 @@ contains
     call ufs_mpas_get_global_coords(latCellGlobal, lonCellGlobal, areaCellGlobal)
 
     !
+    ! Read in MPAS Stream_list file(s) (master processor only in ufs_mpas_read_stream_lists).
+    ! Done here, before the core initialization, because a warm start reads the mpasout
+    ! stream with the stream_list_mpasout subset.
+    !
+    call ufs_mpas_read_stream_lists(me, master, mpicomm)
+
+    !
     ! Initialize core
     !
     call ufs_mpas_atm_core_init(debug, nlevs, dt_dycore)
@@ -413,6 +421,12 @@ contains
     if (ierr /= MPAS_STREAM_MGR_NOERR) then
        call mpas_log_write(subname // " Could not read from ''sfc_input'' stream ",messageType=MPAS_LOG_CRIT)
     end if
+
+    !
+    ! Warm start: read the mpasout (da_state) file over the IC fields. atm_mpas_init_block
+    ! (below) then rebuilds the coupled dynamics fields from it.
+    !
+    if (warm_start) call ufs_mpas_read_warm_start(debug)
 
     !
     ! Read in orography data for GWD.

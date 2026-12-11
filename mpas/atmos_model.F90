@@ -31,6 +31,7 @@ module atmos_model_mod
   ! UFSATM
   use module_mpas_config,    only : ic_filename, lbc_filename, oro_filename, nCellsSolve, nCellsGlobal
   use module_mpas_config,    only : stream_list_history, stream_list_restart, stream_list_diag, stream_list_mpasout
+  use module_mpas_config,    only : warm_start, warm_start_filename
   use module_mpas_config,    only : lonCell, latCell, areaCellGlobal
   use module_mpas_config,    only : mpas_errfile_funit, mpas_errfilename
   use module_mpas_config,    only : mpas_logfile_funit, mpas_logfilename
@@ -83,7 +84,7 @@ module atmos_model_mod
 
   namelist /atmos_model_nml/ blocksize, dycore_only, phys_diag, debug, ccpp_suite, ic_filename,&
        lbc_filename, oro_filename, regional, stream_list_history, stream_list_restart,       &
-       stream_list_diag, stream_list_mpasout, constituents_file
+       stream_list_diag, stream_list_mpasout, constituents_file, warm_start, warm_start_filename
 
   ! Component Timers
   real(MPAS_kind_phys) :: setupClock = 0., atmiClock = 0., radClock = 0., physClock = 0., &
@@ -106,10 +107,11 @@ contains
   subroutine atmos_model_init(Atmos, mpicomm, calendar, CurrTime, StartTime, StopTime)
     use ufs_mpas_subdriver,     only : ufs_mpas_init
     use ufs_mpas_io,            only : ufs_mpas_open_init, ufs_mpas_init_lbc, ufs_mpas_open_oro
-    use ufs_mpas_io,            only : ufs_mpas_read_stream_lists, ufs_mpas_landuse_read, ufs_mpas_init_mpasout
+    use ufs_mpas_io,            only : ufs_mpas_landuse_read, ufs_mpas_init_mpasout
+    use ufs_mpas_io,            only : ufs_mpas_open_warm_start
     use atmos_coupling_mod,     only : ufs_mpas_to_physics, ufs_mpas_grid_to_physics, ufs_mpas_sfc_to_physics
     use atmos_coupling_mod,     only : ufs_mpas_landuse_update, ufs_mpas_gwd_to_physics, ufs_mpas_surface_update
-    use atmos_coupling_mod,     only : ufs_mpas_reference_pressure
+    use atmos_coupling_mod,     only : ufs_mpas_reference_pressure, ufs_mpas_warm_start_to_physics
     use MPAS_init,              only : MPAS_initialize
 
     ! Arguments
@@ -136,7 +138,7 @@ contains
     integer              :: cdat(8)         !< model current date in GFS format (same as jdat)
     integer              :: nblks           !< Number of data (physics) blocks
     integer, pointer     :: blksz(:)        !< Block size for  data blocking (default blksz(1)=[nCells])
-    logical, parameter   :: restart=.false. !< flag whether this is a coldstart (.false.) or a warmstart/restart (.true.)
+    logical              :: restart         !< flag whether this is a coldstart (.false.) or a warmstart/restart (.true.)
     integer              :: nlbc            !< Number of LBC files for simulation
     character(len=:), pointer, dimension(:) :: input_nml_file => null()
     character(len=*), parameter :: subname = 'atmos_model::atmos_model_init'
@@ -205,6 +207,8 @@ contains
     call mpi_bcast(stream_list_restart, len(stream_list_restart), MPI_CHARACTER, master, mpicomm, ierr)
     call mpi_bcast(stream_list_diag,    len(stream_list_diag),    MPI_CHARACTER, master, mpicomm, ierr)
     call mpi_bcast(stream_list_mpasout, len(stream_list_mpasout), MPI_CHARACTER, master, mpicomm, ierr)
+    call mpi_bcast(warm_start,          1,                        MPI_LOGICAL,   master, mpicomm, ierr)
+    call mpi_bcast(warm_start_filename, len(warm_start_filename), MPI_CHARACTER, master, mpicomm, ierr)
     call mpi_bcast(constituents_file,   len(constituents_file),   MPI_CHARACTER, master, mpicomm, ierr)
 
     !
@@ -217,10 +221,23 @@ contains
     end if
 
     ! Open (PIO) MPAS Initial Condition (IC) file.
+    ! For a warm start the IC file still provides the mesh and the static fields.
     call ufs_mpas_open_init(ierr)
     if (ierr/=0) then
        print*,'ERROR: Could not open MPAS IC file'
        stop
+    end if
+
+    ! Open (PIO) the mpasout (da_state) file for a warm start. It is read in ufs_mpas_init,
+    ! after the IC file, and replaces the state and the cycled physics fields.
+    ! The CCPP physics are then initialized as a restart (no cold-start initialization).
+    restart = warm_start
+    if (warm_start) then
+       call ufs_mpas_open_warm_start(ierr)
+       if (ierr/=0) then
+          print*,'ERROR: Could not open MPAS warm-start file ', trim(warm_start_filename)
+          stop
+       end if
     end if
 
     ! Open (PIO) MPAS Lateral Boundary Condition (LBC) file.
@@ -247,13 +264,10 @@ contains
     ! - Set up MPAS logging
     ! - Read in static data, setup MPAS invariant stream
     ! - Setup physical constants used by MPAS dycore
+    ! - Read in MPAS Stream_list file(s) (before the warm-start read, which uses the mpasout list)
+    ! - Read in the initial conditions (and the mpasout file for a warm start)
     call ufs_mpas_init(me, master, mpicomm, nConstituents, nwat, times, timee, ttime, calendar,&
                        logUnits, mpas_from_ufs_cnst, ufs_from_mpas_cnst, debug, nlevs, dt_dyn)
-
-    !
-    ! Read in MPAS Stream_list file(s) (master processor only in ufs_mpas_read_stream_lists)
-    !
-    call ufs_mpas_read_stream_lists(me, master, mpicomm)
 
     !> #########################################################################################
     !> #########################################################################################
@@ -325,16 +339,22 @@ contains
     !> Read and initialize landuse fields needed by surface physics.
     call ufs_mpas_landuse_read(mpicomm, me, master)
     call ESMF_TimeGet(CurrTime, dayOfYear=doyc, rc=rc)
-    call ufs_mpas_landuse_update(doyc)
+    ! Stock MPAS skips the per-cell surface-property initialization when cycling
+    ! (config_do_DAcycling): the warm-start file already holds those fields.
+    if (.not. warm_start) call ufs_mpas_landuse_update(doyc)
     doyc = -999
 
     ! Populate UFSATM data containers with MPAS "input" stream. We need to do this becuase
     ! we are calling the physics before the MPAS dynamical core.
     call ufs_mpas_grid_to_physics(grid)
     call ufs_mpas_sfc_to_physics(surface, control)
-    call ufs_mpas_init_mpasout() ! Set the invariant mpasout fields.
+    call ufs_mpas_init_mpasout(warm_start) ! Set the invariant mpasout fields.
     call ufs_mpas_gwd_to_physics(control, surface)
     call ufs_mpas_to_physics(statein, stateout, surface, radiation, mpas_from_ufs_cnst)
+
+    ! Warm start: copy the cycled physics state read from the mpasout file into CCPP.
+    ! (After ufs_mpas_to_physics, which sets the air density used to convert the fluxes.)
+    if (warm_start) call ufs_mpas_warm_start_to_physics(control, statein, surface, tbd)
 
     ! Register CCPP
     call CCPP_step (step="register", nblks=Atmos % nblks, ierr=ierr, dycore='mpas')

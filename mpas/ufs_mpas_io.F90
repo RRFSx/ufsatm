@@ -752,6 +752,70 @@ contains
   end subroutine ufs_mpas_open_init
 
   !> #########################################################################################
+  !> Procedure to open the mpasout (da_state) file for a warm start. It uses the IC file's
+  !> PIO I/O system and is closed again once it has been read (ufs_mpas_read_warm_start).
+  !> #########################################################################################
+  subroutine ufs_mpas_open_warm_start(ierr)
+    use pio,                only : pio_openfile, pio_nowrite
+    use module_mpas_config, only : warm_start_filename, pioid_mpasout
+    integer, intent(out) :: ierr
+    logical :: file_exists
+
+    ierr = 0
+    INQUIRE(FILE=trim(warm_start_filename), EXIST=file_exists)
+    if (file_exists) then
+       ierr = pio_openfile(pio_subsystem_ic, pioid_mpasout, pio_iotype, trim(warm_start_filename), pio_nowrite)
+    else
+       ierr = -1
+    end if
+
+  end subroutine ufs_mpas_open_warm_start
+
+  !> #########################################################################################
+  !> Procedure to read the mpasout (da_state) stream for a warm start, into the MPAS pools.
+  !> Call after the "input" and "sfc_input" streams have been read, so the file's values
+  !> replace those from the IC file, and before atm_mpas_init_block, which rebuilds the
+  !> coupled fields (rho_zz, theta_m, ru, rw, ...) from u, w, theta, rho and the scalars,
+  !> as stock MPAS does when config_do_DAcycling = .true.
+  !> The fields read are those in mpasout_var_info_list, or the stream_list_mpasout subset.
+  !> #########################################################################################
+  subroutine ufs_mpas_read_warm_start(debug)
+    use pio,                 only : pio_closefile
+    use mpas_derived_types,  only : mpas_pool_type, MPAS_STREAM_MGR_NOERR
+    use mpas_pool_routines,  only : mpas_pool_get_subpool, mpas_pool_get_array
+    use mpas_timekeeping,    only : mpas_get_clock_time, mpas_get_time, mpas_START_TIME, mpas_NOW
+    use module_mpas_config,  only : warm_start_filename, pioid_mpasout
+    ! Arguments
+    logical, intent(in) :: debug
+    ! Locals
+    type(mpas_pool_type), pointer :: state
+    type(MPAS_Time_Type) :: startTime
+    character(len=StrKIND) :: startTimeStamp
+    character(len=StrKIND), pointer :: xtime
+    integer :: ierr
+    character(len=*), parameter :: subname = 'ufs_mpas_io::ufs_mpas_read_warm_start'
+
+    call mpas_log_write('Reading in MPAS warm-start (mpasout) file: '//trim(warm_start_filename))
+    call dyn_mpas_read_write_stream(clock, 'r', 'mpasout', pio_file_desc=pioid_mpasout, ierr=ierr, &
+                                    timeLevel=1, whence=mpas_NOW, nRecord=1, debug=debug)
+    if (ierr /= MPAS_STREAM_MGR_NOERR) then
+       call mpas_log_write(subname // " Could not read from ''mpasout'' stream ", messageType=MPAS_LOG_CRIT)
+    end if
+    call pio_closefile(pioid_mpasout)
+
+    ! The file must be valid at the start of this forecast.
+    startTime = mpas_get_clock_time(clock, mpas_START_TIME, ierr)
+    call mpas_get_time(startTime, dateTimeString=startTimeStamp, ierr=ierr)
+    call mpas_pool_get_subpool(domain_ptr % blocklist % structs, 'state', state)
+    call mpas_pool_get_array(state, 'xtime', xtime, timelevel=1)
+    if (trim(xtime) /= trim(startTimeStamp)) then
+       call mpas_log_write(subname // ' Warm-start file valid at '//trim(xtime)// &
+                           ', but the forecast starts at '//trim(startTimeStamp), messageType=MPAS_LOG_CRIT)
+    end if
+
+  end subroutine ufs_mpas_read_warm_start
+
+  !> #########################################################################################
   !> Procedure to open MPAS Lateral Boundary Condition file.
   !>
   !> #########################################################################################
@@ -1395,8 +1459,10 @@ contains
   !> initialization.
   !>
   !> #########################################################################################
-  subroutine ufs_mpas_init_mpasout()
+  subroutine ufs_mpas_init_mpasout(warm_start)
     use mpas_derived_types, only : mpas_pool_type
+    ! Arguments
+    logical, intent(in) :: warm_start   ! .true. when sstsk and mavail were read from mpasout
     use mpas_pool_routines, only : mpas_pool_get_subpool, mpas_pool_get_dimension, mpas_pool_get_array
     ! Locals
     type(mpas_pool_type), pointer :: diag_phys, sfc_input
@@ -1418,11 +1484,15 @@ contains
     call mpas_pool_get_array(diag_phys, 'mavail',     mavail)
 
     do iCol = 1, nCellsSolve
-       tlag(1:nLags,iCol) = tmn(iCol)    ! mpas_atmphys_init
-       tyear_mean(iCol)   = tmn(iCol)    ! mpas_atmphys_init
-       sstsk(iCol)        = sst(iCol)    ! mpas_atmphys_init
+       ! Stock mpas_atmphys_init resets these unless config_do_restart, i.e. also when cycling.
+       tlag(1:nLags,iCol) = tmn(iCol)
+       tyear_mean(iCol)   = tmn(iCol)
        chklowq(iCol)      = 1._RKIND     ! RUC sets chklowq = 1
-       mavail(iCol)       = 1._RKIND     ! water value; ufs_mpas_phys_diag overwrites land
+       ! Stock skips these when cycling (config_do_DAcycling); a warm start keeps the file values.
+       if (.not. warm_start) then
+          sstsk(iCol)  = sst(iCol)
+          mavail(iCol) = 1._RKIND        ! water value; ufs_mpas_phys_diag overwrites land
+       end if
     end do
     ! All other mpasout-only fields keep their registry default (0)
 
