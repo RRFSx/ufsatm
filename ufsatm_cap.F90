@@ -558,6 +558,7 @@ module ufsatm_cap_mod
                                  default='gregorian',rc=rc)
     if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU, line=__LINE__, file=__FILE__)) return
 !
+#ifdef FV3
     call ESMF_ConfigGetAttribute(config=CF,value=quilting, &
                                  label ='quilting:',rc=rc)
     if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU, line=__LINE__, file=__FILE__)) return
@@ -567,6 +568,13 @@ module ufsatm_cap_mod
     if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU, line=__LINE__, file=__FILE__)) return
 
     if (.not.quilting) quilting_restart = .false.
+#endif
+#ifdef MPAS
+    ! UFS-MPAS writes its output through PIO; the FV3 write grid component (quilting) is not
+    ! used, so the quilting/write-component keys in model_configure are not read.
+    quilting         = .false.
+    quilting_restart = .false.
+#endif
 
 #ifdef FV3
     call ESMF_ConfigGetAttribute(config=CF,value=fv3_end_fms_diag, &
@@ -582,6 +590,7 @@ module ufsatm_cap_mod
     if(mype == 0) print *,'af ufs config,quilting=',quilting,' calendar=', trim(calendar),' iau_offset=',iau_offset, &
       ' noutput_fh=',noutput_fh
 !
+#ifdef FV3
     if ( quilting ) then
       call ESMF_ConfigGetAttribute(config=CF,value=use_saved_routehandles, &
                                    label ='use_saved_routehandles:', &
@@ -621,7 +630,8 @@ module ufsatm_cap_mod
       call ESMF_ConfigGetAttribute(config=CF, value=sync_fcst_info_to_wgc, label ='sync_fcst_info_to_wgc:', default=.false., rc=rc)
       if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU, line=__LINE__, file=__FILE__)) return
 
-    endif ! quilting
+   endif ! quilting
+#endif
     !
     call ESMF_ConfigGetAttribute(config=CF, value=dt_atmos, label ='dt_atmos:',   rc=rc)
     call ESMF_ConfigGetAttribute(config=CF, value=nfhmax,   label ='nhours_fcst:',rc=rc)
