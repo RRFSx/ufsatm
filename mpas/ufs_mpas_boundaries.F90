@@ -8,6 +8,7 @@
 module ufs_mpas_boundaries
   use mpas_atm_boundaries, only : LBC_intv_end
   use ufs_mpas_io
+  use ufs_mpas_io_lbc
 
   implicit none
 
@@ -37,7 +38,7 @@ contains
   subroutine ufs_mpas_atm_update_bdy_tend(clock, block, firstCall, ierr, debug)
     use mpas_constants,      only : rvord
     use mpas_log,            only : mpas_log_write
-    use mpas_derived_types,  only : MPAS_STREAM_MGR_NOERR, MPAS_LOG_ERR
+    use mpas_derived_types,  only : MPAS_STREAM_MGR_NOERR, MPAS_LOG_ERR, MPAS_LOG_CRIT
     use mpas_derived_types,  only : mpas_pool_type, mpas_Clock_type, block_type
     use mpas_derived_types,  only : MPAS_TimeInterval_type, MPAS_Time_Type
     use mpas_derived_types,  only : field3dReal

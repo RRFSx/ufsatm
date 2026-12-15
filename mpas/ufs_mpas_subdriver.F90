@@ -31,8 +31,10 @@ module ufs_mpas_subdriver
   use module_mpas_config, only : nml_filename, nml_funit
   use module_mpas_config, only : mpas_output_times, mpas_restart_times, mpas_mpasout_times
   use module_mpas_config, only : out_file_index, restart_file_index, mpasout_file_index
+  use module_mpas_config, only : pio_subsystem_ic, pioid_oro
   use ufs_mpas_tools
-  use ufs_mpas_io
+  use ufs_mpas_io_mod
+  use ufs_mpas_io,        only : ufs_mpas_read_warm_start
   use ufs_mpas_boundaries
   use ufs_mpas_constituents
 
@@ -1299,5 +1301,226 @@ contains
        call mpas_log_write('   mpas_sppt_stochini                  = '//log2str(mpas_stochini))
     end if
  end subroutine read_mpas_namelist
+!> ########################################################################################
+ !>
+ !> \brief  Returns global coordinate arrays
+ !> \author Michael Duda
+ !> \date   22 August 2019
+ !> \details
+ !>  This routine returns on all tasks arrays of latitude, longitude, and cell
+ !>  area for all (global) cells.
+ !>
+ !>  It is assumed that latCellGlobal, lonCellGlobal, and areaCellGlobal have
+ !>  been allocated by the caller with a size equal to the global number of
+ !>  cells in the mesh.
+ !>
+ !> \update: Dustin Swales April 2025 - Modified for use in UWM
+ !>
+ !> ########################################################################################
+ subroutine ufs_mpas_get_global_coords(latCellGlobal, lonCellGlobal, areaCellGlobal)
+   use mpas_pool_routines, only : mpas_pool_get_subpool, mpas_pool_get_dimension, mpas_pool_get_array
+   use mpas_derived_types, only : mpas_pool_type
+   use mpas_kind_types,    only : RKIND
+   use mpas_dmpar,         only : mpas_dmpar_sum_int, mpas_dmpar_max_real_array
+   use module_mpas_config, only : nCellsSolve, latCell, lonCell
+   use mpas_log,           only : mpas_log_write
+   use mpas_derived_types, only : MPAS_LOG_ERR, MPAS_LOG_WARN, MPAS_LOG_CRIT
 
+   real (kind=RKIND), dimension(:), intent(out) :: latCellGlobal
+   real (kind=RKIND), dimension(:), intent(out) :: lonCellGlobal
+   real (kind=RKIND), dimension(:), intent(out) :: areaCellGlobal
+
+   integer :: iCell
+
+   integer, dimension(:), pointer :: indexToCellID
+
+   type (mpas_pool_type), pointer :: meshPool
+   integer :: nCellsGlobal,ierr
+
+   real (kind=RKIND), dimension(:), pointer :: areaCell
+   real (kind=RKIND), dimension(:), pointer :: temp
+
+   character(len=*), parameter :: subname = 'ufs_mpas_io::ufs_mpas_get_global_coords'
+
+
+   call mpas_pool_get_subpool(domain_ptr % blocklist % structs, 'mesh', meshPool)
+   call mpas_pool_get_dimension(meshPool, 'nCellsSolve', nCellsSolve)
+   call mpas_pool_get_array(meshPool, 'indexToCellID', indexToCellID)
+   call mpas_pool_get_array(meshPool, 'latCell', latCell)
+   call mpas_pool_get_array(meshPool, 'lonCell', lonCell)
+   call mpas_pool_get_array(meshPool, 'areaCell', areaCell)
+
+   call mpas_dmpar_sum_int(domain_ptr % dminfo, nCellsSolve, nCellsGlobal)
+
+   ! check: size(latCellGlobal) ?= nCellsGlobal
+   allocate(temp(nCellsGlobal), stat=ierr)
+   if ( ierr /= 0 ) then
+      call mpas_log_write(subname // " failed to allocate temp array", messageType=MPAS_LOG_CRIT)
+   endif
+
+   !
+   ! latCellGlobal
+   !
+   temp(:) = -huge(temp(0))
+   do iCell=1,nCellsSolve
+      temp(indexToCellID(iCell)) = latCell(iCell)
+   end do
+
+   call mpas_dmpar_max_real_array(domain_ptr % dminfo, nCellsGlobal, temp, latCellGlobal)
+
+   !
+   ! lonCellGlobal
+   !
+   temp(:) = -huge(temp(0))
+   do iCell=1,nCellsSolve
+      temp(indexToCellID(iCell)) = lonCell(iCell)
+   end do
+
+   call mpas_dmpar_max_real_array(domain_ptr % dminfo, nCellsGlobal, temp, lonCellGlobal)
+
+   !
+   ! areaCellGlobal
+   !
+   temp(:) = -huge(temp(0))
+   do iCell=1,nCellsSolve
+      temp(indexToCellID(iCell)) = areaCell(iCell)
+   end do
+
+   call mpas_dmpar_max_real_array(domain_ptr % dminfo, nCellsGlobal, temp, areaCellGlobal)
+
+   deallocate(temp)
+
+ end subroutine ufs_mpas_get_global_coords
+
+ !> ########################################################################################
+ !>
+ !> \brief  Returns global mesh dimensions
+ !> \author Michael Duda
+ !> \date   22 August 2019
+ !> \details
+ !>  This routine returns on all tasks the number of global cells, edges,
+ !>  vertices, maxEdges, vertical layers, and the maximum number of cells owned by any task.
+ !>
+ !> \update: Dustin Swales April 2025 - Modified for use in UWM
+ !>
+ !> ########################################################################################
+ subroutine ufs_mpas_get_global_dims(nCellsGlobal, nEdgesGlobal, nVerticesGlobal, maxEdges,&
+      nVertLevels, maxNCells)
+   use mpas_pool_routines, only : mpas_pool_get_subpool, mpas_pool_get_dimension
+   use mpas_derived_types, only : mpas_pool_type
+   use mpas_dmpar,         only : mpas_dmpar_sum_int, mpas_dmpar_max_int
+   use module_mpas_config, only : nCellsSolve, nEdgesSolve, nVerticesSolve
+
+   integer, intent(out) :: nCellsGlobal
+   integer, intent(out) :: nEdgesGlobal
+   integer, intent(out) :: nVerticesGlobal
+   integer, intent(out) :: maxEdges
+   integer, intent(out) :: nVertLevels
+   integer, intent(out) :: maxNCells
+
+   integer, pointer :: maxEdgesLocal
+   integer, pointer :: nVertLevelsLocal
+
+   type (mpas_pool_type), pointer :: meshPool
+
+   call mpas_pool_get_subpool(domain_ptr % blocklist % structs, 'mesh', meshPool)
+   call mpas_pool_get_dimension(meshPool, 'nCellsSolve', nCellsSolve)
+   call mpas_pool_get_dimension(meshPool, 'nEdgesSolve', nEdgesSolve)
+   call mpas_pool_get_dimension(meshPool, 'nVerticesSolve', nVerticesSolve)
+   call mpas_pool_get_dimension(meshPool, 'maxEdges', maxEdgesLocal)
+   call mpas_pool_get_dimension(meshPool, 'nVertLevels', nVertLevelsLocal)
+
+   call mpas_dmpar_sum_int(domain_ptr % dminfo, nCellsSolve, nCellsGlobal)
+   call mpas_dmpar_sum_int(domain_ptr % dminfo, nEdgesSolve, nEdgesGlobal)
+   call mpas_dmpar_sum_int(domain_ptr % dminfo, nVerticesSolve, nVerticesGlobal)
+
+   maxEdges = maxEdgesLocal
+   nVertLevels = nVertLevelsLocal
+
+   call mpas_dmpar_max_int(domain_ptr % dminfo, nCellsSolve, maxNCells)
+
+ end subroutine ufs_mpas_get_global_dims
+
+ !> ########################################################################################
+  !>
+  !> \brief  Computes local unit north, east, and edge-normal vectors
+  !> \author Michael Duda
+  !> \date   15 January 2020
+  !> \details
+  !>  This routine computes the local unit north and east vectors at all cell
+  !>  centers, storing the resulting fields in the mesh pool as 'north' and
+  !>  'east'. It also computes the edge-normal unit vectors by calling
+  !>  the mpas_initialize_vectors routine. Before this routine is called,
+  !>  the mesh pool must contain 'latCell' and 'lonCell' fields that are valid
+  !>  for all cells (not just solve cells), plus any fields that are required
+  !>  by the mpas_initialize_vectors routine.
+  !>
+  !> \update: Dustin Swales April 2025 - Modified for use in UWM
+  !>
+  !> ########################################################################################
+ subroutine ufs_mpas_compute_unit_vectors()
+   use mpas_pool_routines,     only : mpas_pool_get_subpool, mpas_pool_get_dimension, mpas_pool_get_array
+   use mpas_derived_types,     only : mpas_pool_type
+   use mpas_kind_types,        only : RKIND
+   use mpas_vector_operations, only : mpas_initialize_vectors
+   use module_mpas_config,     only : latCell, lonCell
+   
+   type (mpas_pool_type), pointer :: meshPool
+   real(kind=RKIND), dimension(:,:), pointer :: east, north
+   integer, pointer :: nCells
+   integer :: iCell
+
+   call mpas_pool_get_subpool(domain_ptr % blocklist % structs, 'mesh', meshPool)
+   call mpas_pool_get_dimension(meshPool, 'nCells', nCells)
+   call mpas_pool_get_array(meshPool, 'latCell', latCell)
+   call mpas_pool_get_array(meshPool, 'lonCell', lonCell)
+   call mpas_pool_get_array(meshPool, 'east', east)
+   call mpas_pool_get_array(meshPool, 'north', north)
+
+   do iCell = 1, nCells
+      east(1,iCell) = -sin(lonCell(iCell))
+      east(2,iCell) =  cos(lonCell(iCell))
+      east(3,iCell) =  0.0_RKIND
+
+      ! Normalize
+      east(1:3,iCell) = east(1:3,iCell) / sqrt(sum(east(1:3,iCell) * east(1:3,iCell)))
+
+      north(1,iCell) = -cos(lonCell(iCell))*sin(latCell(iCell))
+      north(2,iCell) = -sin(lonCell(iCell))*sin(latCell(iCell))
+      north(3,iCell) =  cos(latCell(iCell))
+
+      ! Normalize
+      north(1:3,iCell) = north(1:3,iCell) / sqrt(sum(north(1:3,iCell) * north(1:3,iCell)))
+
+   end do
+
+   call mpas_initialize_vectors(meshPool)
+
+ end subroutine ufs_mpas_compute_unit_vectors
+
+ !> ########################################################################################
+ !> Helper routine to convert timestamp
+ !>
+ !> ########################################################################################
+ subroutine create_file_timeStamp(curr_time,timeStampOutFile)
+   use esmf
+   use mpas_derived_types,  only : MPAS_Time_Type
+   implicit none
+   type (MPAS_Time_type),  intent(in ) :: curr_time
+   character(len=StrKIND), intent(out) :: timeStampOutFile
+   integer :: YY,MM,DD,H,M,S,S_n,S_d,ierr
+   character(len=4) :: yy_str
+   character(len=2) :: mm_str, dd_str, h_str, m_str, s_str
+
+   call ESMF_TimeGet(curr_time % t, YY=YY, MM=MM, DD=DD, H=H, M=M, S=S, Sn=S_n, Sd=S_d, rc=ierr)
+   write(yy_str, '(I4)') YY
+   write(mm_str, '(I2.2)') MM
+   write(dd_str, '(I2.2)') DD
+   write(h_str,  '(I2.2)') H
+   write(m_str,  '(I2.2)') M
+   write(s_str,  '(I2.2)') S
+   timeStampOutFile = yy_str//'-'//mm_str//'-'//dd_str//'_'//h_str//'.'//m_str//'.'//s_str
+
+ end subroutine create_file_timeStamp
+ 
 end module ufs_mpas_subdriver

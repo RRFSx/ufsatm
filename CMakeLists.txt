@@ -297,7 +297,14 @@ if (MPAS)
     mpas/atmos_coupling.F90
     mpas/ufs_mpas_tools.F90
     mpas/ufs_mpas_subdriver.F90
-    mpas/ufs_mpas_io.F90
+    mpas/io/ufs_mpas_io.F90
+    mpas/io/ufs_mpas_io_mod.F90
+    mpas/io/ufs_mpas_io_cold.F90
+    mpas/io/ufs_mpas_io_mpasout.F90
+    mpas/io/ufs_mpas_io_diag.F90
+    mpas/io/ufs_mpas_io_lbc.F90
+    mpas/io/ufs_mpas_io_restart.F90
+    mpas/io/ufs_mpas_io_history.F90
     mpas/ezxml_mod.F90
     mpas/ufs_mpas_boundaries.F90
     mpas/ufs_mpas_constituents.F90

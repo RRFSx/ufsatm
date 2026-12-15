@@ -106,9 +106,10 @@ contains
   !> #########################################################################################
   subroutine atmos_model_init(Atmos, mpicomm, calendar, CurrTime, StartTime, StopTime)
     use ufs_mpas_subdriver,     only : ufs_mpas_init
-    use ufs_mpas_io,            only : ufs_mpas_open_init, ufs_mpas_init_lbc, ufs_mpas_open_oro
-    use ufs_mpas_io,            only : ufs_mpas_landuse_read, ufs_mpas_init_mpasout
-    use ufs_mpas_io,            only : ufs_mpas_open_warm_start
+    use ufs_mpas_io_cold,       only : ufs_mpas_open_init, ufs_mpas_open_oro
+    use ufs_mpas_io_lbc,        only : ufs_mpas_init_lbc
+    use ufs_mpas_io,            only : ufs_mpas_landuse_read
+    use ufs_mpas_io_mpasout,    only : ufs_mpas_open_warm_start, ufs_mpas_init_mpasout
     use atmos_coupling_mod,     only : ufs_mpas_to_physics, ufs_mpas_grid_to_physics, ufs_mpas_sfc_to_physics
     use atmos_coupling_mod,     only : ufs_mpas_landuse_update, ufs_mpas_gwd_to_physics, ufs_mpas_surface_update
     use atmos_coupling_mod,     only : ufs_mpas_reference_pressure, ufs_mpas_warm_start_to_physics
@@ -386,7 +387,7 @@ contains
   !> #########################################################################################
   subroutine atmos_model_end(Atmos)
     use ufs_mpas_tools,      only : stringify
-    use ufs_mpas_io,         only : ufs_mpas_close_lbc
+    use ufs_mpas_io_lbc,     only : ufs_mpas_close_lbc
     type (atmos_control_type), intent(inout) :: Atmos
     ! Locals
     integer :: ierr
@@ -425,7 +426,7 @@ contains
     use atmos_coupling_mod,     only : ufs_mpas_to_physics, ufs_physics_to_mpas
     use atmos_coupling_mod,     only : ufs_mpas_landuse_update, ufs_mpas_surface_update
     use atmos_coupling_mod,     only : ufs_mpas_sfc_rad_update, ufs_mpas_ozone_init
-    use ufs_mpas_io,            only : ufs_mpas_phys_diag
+    use ufs_mpas_io_diag,       only : ufs_mpas_phys_diag
     type (atmos_control_type), intent(inout) :: Atmos
     ! Locals
     integer :: ierr
@@ -561,8 +562,9 @@ contains
   !>
   !> #########################################################################################
   subroutine atmos_model_output(Atmos)
-    use ufs_mpas_io,        only : ufs_mpas_phys_diag, ufs_mpas_fill_mpasout
-    use ufs_mpas_subdriver, only : ufs_mpas_write_streams, ufs_mpas_mpasout_due
+    use ufs_mpas_io_diag,    only : ufs_mpas_phys_diag
+    use ufs_mpas_io_mpasout, only : ufs_mpas_fill_mpasout
+    use ufs_mpas_subdriver,  only : ufs_mpas_write_streams, ufs_mpas_mpasout_due
     type (atmos_control_type), intent(inout) :: Atmos
     character(len=*), parameter :: subname = 'atmos_model::atmos_model_output'
     if (.not. dycore_only) then

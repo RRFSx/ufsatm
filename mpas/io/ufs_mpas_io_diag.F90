@@ -1,0 +1,404 @@
+!> ###########################################################################################
+!> \file ufs_mpas_io_diag.F90
+!>
+!> This (PUBLIC) module contains the UFS-MPAS I/O interface to the MPAS diagnostic state,
+!> diag_phys.
+!>
+!> - diag_phys_var_info_list: Analogous to the diag_phys stream in the MPAS Registry.xml file
+!> - ufs_mpas_phys_diag:      Procedure to populate MPAS data pool with CCPP physics data
+!>
+!> ###########################################################################################
+module ufs_mpas_io_diag
+  use mpas_kind_types, only : StrKIND, RKIND
+  use ufs_mpas_io_mod, only : var_info_type, domain_ptr
+  implicit none
+
+  !> #########################################################################################
+  !> This list contains physics diagnostics.
+  !> It consists of variables that are members of the MPAS "diag_phys" structure.
+  !> For the UWM, we include these diagnostics in the MPAS "output" stream.
+  !> #########################################################################################
+  type(var_info_type), parameter :: diag_phys_var_info_list(*) = [ &
+       var_info_type('Time'                            , 'real'      , 0), &
+       var_info_type('initial_time'                    , 'character' , 0), &
+       var_info_type('swdnb'                           , 'real'      , 1), & !RAD
+       var_info_type('swdnbc'                          , 'real'      , 1), & !RAD
+       var_info_type('swdnt'                           , 'real'      , 1), & !RAD
+       var_info_type('swdntc'                          , 'real'      , 1), & !RAD
+       var_info_type('swupb'                           , 'real'      , 1), & !RAD
+       var_info_type('swupbc'                          , 'real'      , 1), & !RAD
+       var_info_type('swupt'                           , 'real'      , 1), & !RAD
+       var_info_type('swuptc'                          , 'real'      , 1), & !RAD
+       var_info_type('lwdnb'                           , 'real'      , 1), & !RAD
+       var_info_type('lwdnbc'                          , 'real'      , 1), & !RAD
+       var_info_type('lwdnt'                           , 'real'      , 1), & !RAD
+       var_info_type('lwdntc'                          , 'real'      , 1), & !RAD
+       var_info_type('lwupb'                           , 'real'      , 1), & !RAD
+       var_info_type('lwupbc'                          , 'real'      , 1), & !RAD
+       var_info_type('lwupt'                           , 'real'      , 1), & !RAD
+       var_info_type('lwuptc'                          , 'real'      , 1), & !RAD
+       !
+       var_info_type('refl10cm'                        , 'real'      , 2), & !MP
+       var_info_type('rainncv'                         , 'real'      , 1), & !MP
+       var_info_type('raincv'                          , 'real'      , 1), & !MP
+       var_info_type('snowncv'                         , 'real'      , 1), & !MP
+       var_info_type('graupelncv'                      , 'real'      , 1), & !MP
+       var_info_type('rainnc'                          , 'real'      , 1), & !MP
+       var_info_type('rainc'                           , 'real'      , 1), & !MP
+       var_info_type('frainnc'                         , 'real'      , 1), & !MP
+       var_info_type('sr'                              , 'real'      , 1), & !MP
+       var_info_type('snownc'                          , 'real'      , 1), & !MP
+       var_info_type('graupelnc'                       , 'real'      , 1), & !MP
+       var_info_type('re_cloud'                        , 'real'      , 2), & !MP
+       var_info_type('re_ice'                          , 'real'      , 2), & !MP
+       var_info_type('re_snow'                         , 'real'      , 2), & !MP
+       !
+       var_info_type('sfc_emibck'                      , 'real'      , 1), & !LSM
+       var_info_type('mavail'                          , 'real'      , 1), & !LSM
+       var_info_type('sfc_albedo'                      , 'real'      , 1), & !LSM/RAD
+       var_info_type('sfc_emiss'                       , 'real'      , 1), & !LSM/RAD
+       var_info_type('thc'                             , 'real'      , 1), & !LSM
+       var_info_type('xicem'                           , 'real'      , 1), & !LSM
+       var_info_type('z0'                              , 'real'      , 1), & !LSM
+       var_info_type('znt'                             , 'real'      , 1), & !LSM
+       !
+       var_info_type('ust'                             , 'real'      , 1), & !SFC
+       var_info_type('ustm'                            , 'real'      , 1), & !SFC
+       var_info_type('qsfc'                            , 'real'      , 1), & !SFC
+       var_info_type('hfx'                             , 'real'      , 1), & !SFC
+       var_info_type('qfx'                             , 'real'      , 1), & !SFC
+       var_info_type('fm'                              , 'real'      , 1), & !SFC
+       var_info_type('fh'     	      	      	       , 'real'      , 1), & !SFC
+       var_info_type('chs'                             , 'real'      , 1), & !SFC
+       var_info_type('cqs'                             , 'real'      , 1), & !SFC
+       var_info_type('chs2'                            , 'real'      , 1), & !SFC
+       var_info_type('cqs2'                            , 'real'      , 1), & !SFC
+       var_info_type('zol'                             , 'real'      , 1), & !SFC
+       var_info_type('mol'                             , 'real'      , 1), & !SFC
+       var_info_type('rmol'                            , 'real'      , 1), & !SFC
+       var_info_type('lh'                              , 'real'      , 1), & !SFC
+       var_info_type('t2m'                             , 'real'      , 1), & !SFC
+       var_info_type('q2'                              , 'real'      , 1), & !SFC
+       var_info_type('skintemp'                        , 'real'      , 1), & !SFC
+       var_info_type('sst'                             , 'real'      , 1), & !SFC
+       var_info_type('precipw'                         , 'real'      , 1), & !DIAG
+       !
+       var_info_type('hpbl'                            , 'real'      , 1), & !PBL
+       var_info_type('kpbl'                            , 'integer'   , 1), & !PBL
+       var_info_type('kzm'                             , 'real'      , 2), & !PBL
+       var_info_type('kzh'                             , 'real'      , 2), & !PBL
+       var_info_type('kzq'                             , 'real'      , 2), & !PBL
+       var_info_type('cldfrac_bl'                      , 'real'      , 2), & !PBL (MYNN)
+       var_info_type('qc_bl'                           , 'real'      , 2), & !PBL (MYNN)
+       var_info_type('qi_bl'                           , 'real'      , 2), & !PBL (MYNN)
+       var_info_type('el_pbl'                          , 'real'      , 2), & !PBL (MYNN)
+       var_info_type('sh3d'                            , 'real'      , 2), & !PBL (MYNN)
+       var_info_type('sm3d'                            , 'real'      , 2), & !PBL (MYNN)
+       var_info_type('qke'                             , 'real'      , 2), & !PBL (MYNN)
+       var_info_type('tsq'                             , 'real'      , 2), & !PBL (MYNN)
+       var_info_type('qsq'                             , 'real'      , 2), & !PBL (MYNN)
+       var_info_type('cov'                             , 'real'      , 2), & !PBL (MYNN)
+       !
+       var_info_type('dusfcg'                          , 'real'      , 1), & !GWD
+       var_info_type('dvsfcg'                          , 'real'      , 1), & !GWD
+       var_info_type('dusfc_ls'                        , 'real'      , 1), & !GWD
+       var_info_type('dvsfc_ls'                        , 'real'      , 1), & !GWD
+       var_info_type('dusfc_bl'                        , 'real'      , 1), & !GWD
+       var_info_type('dvsfc_bl'                        , 'real'      , 1), & !GWD
+       var_info_type('dusfc_ss'                        , 'real'      , 1), & !GWD
+       var_info_type('dvsfc_ss'                        , 'real'      , 1), & !GWD
+       var_info_type('dusfc_fd'                        , 'real'      , 1), & !GWD
+       var_info_type('dvsfc_fd'                        , 'real'      , 1), & !GWD
+       var_info_type('dtaux3d'                         , 'real'      , 2), & !GWD
+       var_info_type('dtauy3d'                         , 'real'      , 2), & !GWD
+       var_info_type('dtaux3d_ls'                      , 'real'      , 2), & !GWD
+       var_info_type('dtauy3d_ls'                      , 'real'      , 2), & !GWD
+       var_info_type('dtauy3d_bl'                      , 'real'      , 2), & !GWD
+       var_info_type('dtaux3d_bl'                      , 'real'      , 2), & !GWD
+       var_info_type('dtaux3d_ss'                      , 'real'      , 2), & !GWD
+       var_info_type('dtauy3d_ss'                      , 'real'      , 2), & !GWD
+       var_info_type('dtaux3d_fd'                      , 'real'      , 2), & !GWD
+       var_info_type('dtauy3d_fd'                      , 'real'      , 2)  & !GWD
+       ]
+contains
+  !> #########################################################################################
+  !> Procedure to populate MPAS diag_phys pool with CCPP data.
+  !>
+  !> The fields from diag_phys are allocated by MPAS, populated with CCPP Physics data, and
+  !> written to output. So essentially we copy physics arrays back into MPAS memory to use
+  !> MPAS's native output functionality.
+  !>
+  !> CAN BE REMOVED/NOT-CALLED WHEN ESMF WRITE GRID COMPONENT IMPLEMENTED.
+  !> #########################################################################################
+  subroutine ufs_mpas_phys_diag(statein, control, radiation, diagnostics, tbd, surface)
+    use GFS_typedefs,         only : GFS_statein_type
+    use GFS_typedefs,         only : GFS_control_type
+    use GFS_typedefs,         only : GFS_radtend_type
+    use GFS_typedefs,         only : GFS_diag_type
+    use GFS_typedefs,         only : GFS_tbd_type
+    use GFS_typedefs,         only : GFS_sfcprop_type
+    use mpas_derived_types,   only : mpas_pool_type
+    use mpas_pool_routines,   only : mpas_pool_get_subpool, mpas_pool_get_dimension
+    use mpas_pool_routines,   only : mpas_pool_get_array, mpas_pool_get_config
+
+    ! Arguments
+    type(GFS_statein_type), intent(in) :: statein
+    type(GFS_control_type), intent(in) :: control
+    type(GFS_radtend_type), intent(in) :: radiation
+    type(GFS_diag_type),    intent(in) :: diagnostics
+    type(GFS_tbd_type),     intent(in) :: tbd
+    type(GFS_sfcprop_type), intent(in) :: surface
+    ! Locals
+    type(mpas_pool_type), pointer :: diag_phys, sfc_input
+    real(RKIND), pointer :: t2m(:), q2(:), skintemp(:), sst(:), precipw(:)
+    real(RKIND), pointer :: swdnb(:),swdnbc(:),swupb(:),swupbc(:)
+    real(RKIND), pointer :: lwdnb(:),lwdnbc(:),lwupb(:),lwupbc(:)
+    real(RKIND), pointer :: swdnt(:),swdntc(:),swupt(:),swuptc(:)
+    real(RKIND), pointer :: lwdnt(:),lwdntc(:),lwupt(:),lwuptc(:)
+    real(RKIND), pointer :: re_cloud(:,:),re_ice(:,:),re_snow(:,:)
+    real(RKIND), pointer :: sr(:),hfx(:),qfx(:),ust(:),znt(:),qsfc(:), ustm(:)
+    real(RKIND), pointer :: fm(:),fh(:),chs(:),cqs(:),chs2(:),cqs2(:),lh(:)
+    real(RKIND), pointer :: mol(:), rmol(:),zol(:),hpbl(:),kzm(:,:),kzh(:,:),kzq(:,:)
+    real(RKIND), pointer :: sh3d(:,:),sm3d(:,:),cldfrac_bl(:,:),qc_bl(:,:),qi_bl(:,:),el_pbl(:,:),qke(:,:),tsq(:,:),qsq(:,:),cov(:,:)
+    real(RKIND), pointer :: refl10cm(:,:),mavail(:)
+    real(RKIND), pointer :: rainc(:),rainnc(:),frainnc(:),snownc(:),graupelnc(:)
+    real(RKIND), pointer :: raincv(:),rainncv(:),snowncv(:),graupelncv(:)
+    real(RKIND), pointer :: dusfcg(:),dvsfcg(:),dusfc_ls(:),dvsfc_ls(:)
+    real(RKIND), pointer :: dusfc_bl(:),dvsfc_bl(:),dusfc_ss(:),dvsfc_ss(:)
+    real(RKIND), pointer :: dusfc_fd(:),dvsfc_fd(:)
+    real(RKIND), pointer :: dtaux3d(:,:), dtauy3d(:,:)
+    real(RKIND), pointer :: dtaux3d_ls(:,:), dtauy3d_ls(:,:), dtaux3d_ss(:,:), dtauy3d_ss(:,:)
+    real(RKIND), pointer :: dtaux3d_fd(:,:), dtauy3d_fd(:,:), dtaux3d_bl(:,:), dtauy3d_bl(:,:)
+    integer,     pointer :: nThreads, cellSolveThreadStart(:), cellSolveThreadEnd(:), kpbl(:)
+    integer :: iCol, ithread
+    real(RKIND), parameter :: m2mm = 1000._RKIND, um2m = 1.e-6_RKIND
+    real(RKIND), parameter :: cp = 1004.5_RKIND, rd = 287.05_RKIND, rv = 461.5_RKIND, hvap = 2.5e6_RKIND
+    real(RKIND) :: rho_sfc
+    character(len=*), parameter :: subname = 'ufs_mpas_io::ufs_mpas_phys_diag'
+
+    ! Get openMP information
+    call mpas_pool_get_dimension(domain_ptr % blocklist % dimensions,  'nThreads',             nThreads)
+    call mpas_pool_get_dimension(domain_ptr % blocklist % dimensions,  'cellSolveThreadStart', cellSolveThreadStart)
+    call mpas_pool_get_dimension(domain_ptr % blocklist % dimensions,  'cellSolveThreadEnd',   cellSolveThreadEnd)
+
+    ! Access MPAS data pools.
+    call mpas_pool_get_subpool(domain_ptr % blocklist % structs, 'diag_physics',  diag_phys)
+    call mpas_pool_get_subpool(domain_ptr % blocklist % structs, 'sfc_input', sfc_input)
+
+    ! Grab fields from MPAS pools
+    call mpas_pool_get_array(diag_phys,'t2m'       , t2m       )
+    call mpas_pool_get_array(diag_phys,'q2'        , q2        )
+    call mpas_pool_get_array(diag_phys,'precipw'   , precipw   )
+    call mpas_pool_get_array(sfc_input,'skintemp'  , skintemp  )
+    call mpas_pool_get_array(sfc_input,'sst'       , sst       )
+    call mpas_pool_get_array(diag_phys,'swdnb'     , swdnb     )
+    call mpas_pool_get_array(diag_phys,'swdnbc'    , swdnbc    )
+    call mpas_pool_get_array(diag_phys,'swupb'     , swupb     )
+    call mpas_pool_get_array(diag_phys,'swupbc'    , swupbc    )
+    call mpas_pool_get_array(diag_phys,'lwdnb'     , lwdnb     )
+    call mpas_pool_get_array(diag_phys,'lwdnbc'    , lwdnbc    )
+    call mpas_pool_get_array(diag_phys,'lwupb'     , lwupb     )
+    call mpas_pool_get_array(diag_phys,'lwupbc'    , lwupbc    )
+    call mpas_pool_get_array(diag_phys,'swdnt'     , swdnt     )
+    call mpas_pool_get_array(diag_phys,'swdntc'    , swdntc    )
+    call mpas_pool_get_array(diag_phys,'swupt'     , swupt     )
+    call mpas_pool_get_array(diag_phys,'swuptc'    , swuptc    )
+    call mpas_pool_get_array(diag_phys,'lwdnt'     , lwdnt     )
+    call mpas_pool_get_array(diag_phys,'lwdntc'    , lwdntc    )
+    call mpas_pool_get_array(diag_phys,'lwupt'     , lwupt     )
+    call mpas_pool_get_array(diag_phys,'lwuptc'    , lwuptc    )
+    
+    call mpas_pool_get_array(diag_phys,'refl10cm'  , refl10cm  )
+    call mpas_pool_get_array(diag_phys,'rainc'     , rainc     )
+    call mpas_pool_get_array(diag_phys,'rainnc'    , rainnc    )
+    call mpas_pool_get_array(diag_phys,'frainnc'   , frainnc   )
+    call mpas_pool_get_array(diag_phys,'snownc'    , snownc    )
+    call mpas_pool_get_array(diag_phys,'graupelnc' , graupelnc )
+    call mpas_pool_get_array(diag_phys,'sr'        , sr        )
+    call mpas_pool_get_array(diag_phys,'raincv'    , raincv    )
+    call mpas_pool_get_array(diag_phys,'rainncv'   , rainncv   )
+    call mpas_pool_get_array(diag_phys,'snowncv'   , snowncv   )
+    call mpas_pool_get_array(diag_phys,'graupelncv', graupelncv)
+    call mpas_pool_get_array(diag_phys,'re_cloud'  , re_cloud  )
+    call mpas_pool_get_array(diag_phys,'re_ice'    , re_ice    )
+    call mpas_pool_get_array(diag_phys,'re_snow'   , re_snow   )
+    call mpas_pool_get_array(diag_phys,'hfx'       , hfx       )
+    call mpas_pool_get_array(diag_phys,'qfx'       , qfx       )
+    call mpas_pool_get_array(diag_phys,'ust'       , ust       )
+    call mpas_pool_get_array(diag_phys,'ustm'      , ustm      )
+    call mpas_pool_get_array(diag_phys,'znt'       , znt       )
+    call mpas_pool_get_array(diag_phys,'qsfc'      , qsfc      )
+    call mpas_pool_get_array(diag_phys,'mavail'    , mavail    )
+    call mpas_pool_get_array(diag_phys,'fm'        , fm        )
+    call mpas_pool_get_array(diag_phys,'fh'        , fh        )
+    if (control % do_mynnedmf) then
+       call mpas_pool_get_array(diag_phys,'sh3d'      , sh3d      )
+       call mpas_pool_get_array(diag_phys,'sm3d'      , sm3d      )
+       call mpas_pool_get_array(diag_phys,'cldfrac_bl', cldfrac_bl)
+       call mpas_pool_get_array(diag_phys,'qc_bl'     , qc_bl     )
+       call mpas_pool_get_array(diag_phys,'qi_bl'     , qi_bl     )
+       call mpas_pool_get_array(diag_phys,'el_pbl'    , el_pbl    )
+       call mpas_pool_get_array(diag_phys,'qke'       , qke       )
+       call mpas_pool_get_array(diag_phys,'tsq'       , tsq       )
+       call mpas_pool_get_array(diag_phys,'qsq'       , qsq       )
+       call mpas_pool_get_array(diag_phys,'cov'       , cov       )
+    endif
+    call mpas_pool_get_array(diag_phys,'chs'       , chs       )
+    call mpas_pool_get_array(diag_phys,'cqs'       , cqs       )
+    call mpas_pool_get_array(diag_phys,'chs2'      , chs2      )
+    call mpas_pool_get_array(diag_phys,'cqs2'      , cqs2      )
+    call mpas_pool_get_array(diag_phys,'zol'       , zol       )
+    call mpas_pool_get_array(diag_phys,'mol'       , mol       )
+    call mpas_pool_get_array(diag_phys,'rmol'      , rmol      )
+    call mpas_pool_get_array(diag_phys,'lh'        , lh        )
+    call mpas_pool_get_array(diag_phys,'hpbl'      , hpbl      )
+    call mpas_pool_get_array(diag_phys,'kpbl'      , kpbl      )
+    call mpas_pool_get_array(diag_phys,'kzm'       , kzm       )
+    call mpas_pool_get_array(diag_phys,'kzh'       , kzh       )
+    call mpas_pool_get_array(diag_phys,'kzq'       , kzq       )
+    ! UFS GWD diagnostics are conditionally allocated.
+    if (control % ldiag_ugwp .or. control % do_ugwp_v1) then
+       call mpas_pool_get_array(diag_phys,'dusfcg'    , dusfcg    )
+       call mpas_pool_get_array(diag_phys,'dvsfcg'    , dvsfcg    )
+       call mpas_pool_get_array(diag_phys,'dusfc_ls'  , dusfc_ls  )
+       call mpas_pool_get_array(diag_phys,'dvsfc_ls'  , dvsfc_ls  )
+       call mpas_pool_get_array(diag_phys,'dusfc_bl'  , dusfc_bl  )
+       call mpas_pool_get_array(diag_phys,'dvsfc_bl'  , dvsfc_bl  )
+       call mpas_pool_get_array(diag_phys,'dusfc_ss'  , dusfc_ss  )
+       call mpas_pool_get_array(diag_phys,'dvsfc_ss'  , dvsfc_ss  )
+       call mpas_pool_get_array(diag_phys,'dusfc_fd'  , dusfc_fd  )
+       call mpas_pool_get_array(diag_phys,'dvsfc_fd'  , dvsfc_fd  )
+       call mpas_pool_get_array(diag_phys,'dtaux3d'   , dtaux3d   )
+       call mpas_pool_get_array(diag_phys,'dtauy3d'   , dtauy3d   )
+       call mpas_pool_get_array(diag_phys,'dtaux3d_ls', dtaux3d_ls)
+       call mpas_pool_get_array(diag_phys,'dtauy3d_ls', dtauy3d_ls)
+       call mpas_pool_get_array(diag_phys,'dtaux3d_ss', dtaux3d_ss)
+       call mpas_pool_get_array(diag_phys,'dtauy3d_ss', dtauy3d_ss)
+       call mpas_pool_get_array(diag_phys,'dtaux3d_bl', dtaux3d_bl)
+       call mpas_pool_get_array(diag_phys,'dtauy3d_bl', dtauy3d_bl)
+       call mpas_pool_get_array(diag_phys,'dtaux3d_fd', dtaux3d_fd)
+       call mpas_pool_get_array(diag_phys,'dtauy3d_fd', dtauy3d_fd)
+    end if
+
+    do ithread = 1,nThreads
+       do iCol = cellSolveThreadStart(ithread),cellSolveThreadEnd(ithread)
+          ! --- Radiation fluxes at surface
+          swdnb(iCol)  = radiation%sfcfsw(iCol)%dnfxc
+          swdnbc(iCol) = radiation%sfcfsw(iCol)%dnfx0
+          swupb(iCol)  = radiation%sfcfsw(iCol)%upfxc
+          swupbc(iCol) = radiation%sfcfsw(iCol)%upfx0
+          lwdnb(iCol)  = radiation%sfcflw(iCol)%dnfxc
+          lwdnbc(iCol) = radiation%sfcflw(iCol)%dnfx0
+          lwupb(iCol)  = radiation%sfcflw(iCol)%upfxc
+          lwupbc(iCol) = radiation%sfcflw(iCol)%upfx0
+
+          ! --- TOA fluxes (RRTMG: no clear-sky SW-down at TOA separate from all-sky; no LW-down at TOA)
+          swdnt(iCol)  = diagnostics%topfsw(iCol)%dnfxc
+          swdntc(iCol) = diagnostics%topfsw(iCol)%dnfxc
+          swupt(iCol)  = diagnostics%topfsw(iCol)%upfxc
+          swuptc(iCol) = diagnostics%topfsw(iCol)%upfx0
+          lwdnt(iCol)  = 0._RKIND
+          lwdntc(iCol) = 0._RKIND
+          lwupt(iCol)  = diagnostics%topflw(iCol)%upfxc
+          lwuptc(iCol) = diagnostics%topflw(iCol)%upfx0
+
+          ! --- Other
+          refl10cm(:,iCol) = diagnostics%refl_10cm(iCol,:)
+          sr(iCol)         = diagnostics%sr(iCol)
+
+          ! --- Precipitation: UFS m (lwe) -> MPAS mm
+          !     (totsnw/totgrp are declared kg m-2 in GFS_typedefs.meta, but GFS_MP_generic_post
+          !      accumulates Diag%snow/graupel, which are m -> same factor)
+          raincv(iCol)     = m2mm * diagnostics%rainc(iCol)
+          rainncv(iCol)    = m2mm * max(0._RKIND, diagnostics%rain(iCol) - diagnostics%rainc(iCol))
+          snowncv(iCol)    = m2mm * diagnostics%snow(iCol)
+          graupelncv(iCol) = m2mm * diagnostics%graupel(iCol)
+          rainc(iCol)      = m2mm * diagnostics%cnvprcp(iCol)
+          rainnc(iCol)     = m2mm * max(0._RKIND, diagnostics%totprcp(iCol) - diagnostics%cnvprcp(iCol))
+          frainnc(iCol)    = m2mm * diagnostics%frzr(iCol)
+          snownc(iCol)     = m2mm * diagnostics%totsnw(iCol)
+          graupelnc(iCol)  = m2mm * diagnostics%totgrp(iCol)
+
+          ! --- Effective radii: UFS micron -> MPAS m
+          re_cloud(:,iCol) = um2m * tbd%phy_f3d(iCol,:,control%nleffr)
+          re_ice(:,iCol)   = um2m * tbd%phy_f3d(iCol,:,control%nieffr)
+          re_snow(:,iCol)  = um2m * tbd%phy_f3d(iCol,:,control%nseffr)
+
+          ! Gravity-wave physics diagnostics (conditionally allocated)
+          if (control % ldiag_ugwp .or. control % do_ugwp_v1) then
+             dusfcg(iCol)       = diagnostics%dusfcg(iCol)
+             dvsfcg(iCol)       = diagnostics%dvsfcg(iCol)
+             dusfc_ls(iCol)     = diagnostics%du_ogwcol(iCol)
+             dvsfc_ls(iCol)     = diagnostics%dv_ogwcol(iCol)
+             dusfc_bl(iCol)     = diagnostics%du_oblcol(iCol)
+             dvsfc_bl(iCol)     = diagnostics%dv_oblcol(iCol)
+             dusfc_ss(iCol)     = diagnostics%du_osscol(iCol)
+             dvsfc_ss(iCol)     = diagnostics%dv_osscol(iCol)
+             dusfc_fd(iCol)     = diagnostics%du_ofdcol(iCol)
+             dvsfc_fd(iCol)     = diagnostics%dv_ofdcol(iCol)
+             dtaux3d(:,iCol)    = diagnostics%dudt_gw(iCol,:)
+             dtauy3d(:,iCol)    = diagnostics%dvdt_gw(iCol,:)
+             dtaux3d_ls(:,iCol) = diagnostics%dudt_ogw(iCol,:)
+             dtauy3d_ls(:,iCol) = diagnostics%dvdt_ogw(iCol,:)
+             dtaux3d_ss(:,iCol) = diagnostics%dudt_oss(iCol,:)
+             dtauy3d_ss(:,iCol) = diagnostics%dvdt_oss(iCol,:)
+             dtaux3d_bl(:,iCol) = diagnostics%dudt_obl(iCol,:)
+             dtauy3d_bl(:,iCol) = diagnostics%dvdt_obl(iCol,:)
+             dtaux3d_fd(:,iCol) = diagnostics%dudt_ofd(iCol,:)
+             dtauy3d_fd(:,iCol) = diagnostics%dvdt_ofd(iCol,:)
+          end if
+          ! --- Surface layer: convert kinematic / rho-weighted UFS fields to MPAS units
+          rho_sfc = statein%prsl(iCol,1) / (rd * statein%tgrs(iCol,1) * &
+                    (1._RKIND + (rv/rd - 1._RKIND) * statein%qgrs(iCol,1,control%ntqv)))
+          hfx(iCol)      = rho_sfc * cp * surface%hflx(iCol)       ! K m s-1        -> W m-2
+          qfx(iCol)      = rho_sfc * surface%evap(iCol)            ! kg kg-1 m s-1  -> kg m-2 s-1
+          znt(iCol)      = 0.01_RKIND * surface%zorl(iCol)         ! cm             -> m
+          chs(iCol)      = surface%flhc(iCol) / (rho_sfc * cp)     ! W m-2 K-1      -> m s-1
+          cqs(iCol)      = surface%flqc(iCol) / rho_sfc            ! kg m-2 s-1     -> m s-1
+          rmol(iCol)     = surface%rmol(iCol)
+          ust(iCol)      = surface%uustar(iCol)
+          qsfc(iCol)     = surface%qss(iCol)
+          t2m(iCol)      = surface%t2m(iCol)
+          q2(iCol)       = surface%q2m(iCol)
+          skintemp(iCol) = surface%tsfc(iCol)
+          sst(iCol)      = surface%tsfco(iCol)
+          precipw(iCol)  = diagnostics%pwat(iCol)
+          ! LSM (RUC)
+          if (control % lsm == control % lsm_ruc) then
+             if (nint(surface%slmsk(iCol)) == 1) mavail(iCol) = surface%wetness(iCol)
+          end if
+          ! MONIN-OBUKHOV
+          fm(iCol)     = surface%ffmm(iCol)
+          fh(iCol)     = surface%ffhh(iCol)
+          ! MYNN (surface-layer model)
+          if (control % do_mynnsfclay) then
+             ustm(iCol)   = surface%ustm(iCol)
+             chs2(iCol)   = surface%chs2(iCol)
+             cqs2(iCol)   = surface%cqs2(iCol)
+             zol(iCol)    = surface%zol(iCol)
+             mol(iCol)    = surface%mol(iCol)
+             lh(iCol)     = 2.5e6_RKIND * qfx(iCol)
+          endif
+          ! MYNN (PBL)
+          if (control % do_mynnedmf) then
+             sh3d(:,iCol)       = tbd%sh3d(iCol,:)
+             sm3d(:,iCol)       = tbd%sm3d(iCol,:)
+             cldfrac_bl(:,iCol) = tbd%cldfra_bl(iCol,:)
+             qc_bl(:,iCol)      = tbd%qc_bl(iCol,:)
+             qi_bl(:,iCol)      = tbd%qi_bl(iCol,:)
+             el_pbl(:,iCol)     = tbd%el_pbl(iCol,:)
+             qke(:,iCol)        = tbd%qke(iCol,:)
+             tsq(:,iCol)        = tbd%tsq(iCol,:)
+             qsq(:,iCol)        = tbd%qsq(iCol,:)
+             cov(:,iCol)        = tbd%cov(iCol,:)
+          endif
+          hpbl(iCol) = tbd%hpbl(iCol)
+          kpbl(iCol) = tbd%kpbl(iCol)
+          !kzm(:,iCol)  =
+          !kzh(:,iCol)  =
+          !kzq(:,iCol)  =
+       end do
+    end do
+  end subroutine ufs_mpas_phys_diag
+
+end module ufs_mpas_io_diag

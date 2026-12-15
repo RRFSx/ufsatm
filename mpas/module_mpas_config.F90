@@ -88,6 +88,10 @@ module module_mpas_config
   integer :: stream_list_restart_funit
   integer :: stream_list_diag_funit
   integer :: stream_list_mpasout_funit
+  integer, allocatable :: stream_list_history_indices(:)
+  integer, allocatable :: stream_list_restart_indices(:)
+  integer, allocatable :: stream_list_diag_indices(:)
+  integer, allocatable :: stream_list_mpasout_indices(:)
   
   !> MPAS tracer file (via UFSATM NML)
   character(len=256) :: tracer_filename="tracer_table"
