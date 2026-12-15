@@ -1164,10 +1164,48 @@ contains
       call add_stream_attribute('sphere_radius', domain_ptr % sphere_radius)
       call add_stream_attribute('x_period',  domain_ptr % x_period)
       call add_stream_attribute('y_period',  domain_ptr % y_period)
+
+      ! Run-time configuration (config_start_time, config_dt, config_lsm_scheme, ...), as
+      ! standalone MPAS writes it to every output file (add_stream_attributes in
+      ! mpas_subdriver.F). MPASSIT reads config_start_time from the history file.
+      call add_config_attributes()
    end if
 
    if (debug) call mpas_log_write(subname // ' completed')
  contains
+   !> Add every configuration option in domain_ptr % configs as a global attribute, as
+   !> add_stream_attributes in MPAS-Model/src/driver/mpas_subdriver.F does.
+   subroutine add_config_attributes()
+     use mpas_derived_types, only : mpas_pool_iterator_type, MPAS_POOL_CONFIG, MPAS_POOL_REAL, &
+                                    MPAS_POOL_INTEGER, MPAS_POOL_CHARACTER, MPAS_POOL_LOGICAL
+     use mpas_pool_routines, only : mpas_pool_begin_iteration, mpas_pool_get_next_member,     &
+                                    mpas_pool_get_config
+     type(mpas_pool_iterator_type) :: itr
+     real(rkind),        pointer :: real_att
+     integer,            pointer :: int_att
+     character(strkind), pointer :: char_att
+     logical,            pointer :: log_att
+
+     call mpas_pool_begin_iteration(domain_ptr % configs)
+     do while (mpas_pool_get_next_member(domain_ptr % configs, itr))
+        if (itr % memberType /= MPAS_POOL_CONFIG) cycle
+        select case (itr % dataType)
+        case (MPAS_POOL_REAL)
+           call mpas_pool_get_config(domain_ptr % configs, itr % memberName, real_att)
+           call add_stream_attribute(itr % memberName, real_att)
+        case (MPAS_POOL_INTEGER)
+           call mpas_pool_get_config(domain_ptr % configs, itr % memberName, int_att)
+           call add_stream_attribute(itr % memberName, int_att)
+        case (MPAS_POOL_CHARACTER)
+           call mpas_pool_get_config(domain_ptr % configs, itr % memberName, char_att)
+           if (len_trim(char_att) > 0) call add_stream_attribute(itr % memberName, char_att)
+        case (MPAS_POOL_LOGICAL)
+           call mpas_pool_get_config(domain_ptr % configs, itr % memberName, log_att)
+           call add_stream_attribute(itr % memberName, log_att)
+        end select
+     end do
+   end subroutine add_config_attributes
+
    !> Helper subroutine for adding a 0-d stream attribute by calling `mpas_writestreamatt` with error checking.
    !> (KCW, 2024-03-14)
    subroutine add_stream_attribute_0d(attribute_name, attribute_value)

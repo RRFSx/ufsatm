@@ -565,12 +565,14 @@ contains
     use ufs_mpas_io_diag,    only : ufs_mpas_phys_diag
     use ufs_mpas_io_mpasout, only : ufs_mpas_fill_mpasout
     use ufs_mpas_subdriver,  only : ufs_mpas_write_streams, ufs_mpas_mpasout_due
+    use ufs_mpas_subdriver,  only : ufs_mpas_history_due
     type (atmos_control_type), intent(inout) :: Atmos
     character(len=*), parameter :: subname = 'atmos_model::atmos_model_output'
     if (.not. dycore_only) then
        call ufs_mpas_phys_diag(statein, control, radiation, diag, tbd, surface)
-       ! Write mpasout (da_state) file.
-       if (ufs_mpas_mpasout_due()) then
+       ! Copy the CCPP land-surface/PBL state into the MPAS pools before writing a history
+       ! (output) or mpasout (da_state) file
+       if (ufs_mpas_history_due() .or. ufs_mpas_mpasout_due()) then
           call ufs_mpas_fill_mpasout(statein, control, diag, surface, coupling)
        endif
     endif

@@ -384,7 +384,9 @@ contains
   !> #########################################################################################
   !> Procedure to fill the da_state (mpasout) fields that are not otherwise kept current in
   !> the MPAS pools, from the CCPP data containers. Call after ufs_mpas_phys_diag and before
-  !> the mpasout stream is written.
+  !> the mpasout or history (output) stream is written; the history stream also carries the
+  !> land-surface fields set here (xland, vegfra, canwat, snow*, snowfallac, sfcrunoff, br,
+  !> tslb, smois, sh2o).
   !>
   !> Fields that CCPP only keeps as interstitials (bulk Richardson number, drag coefficients,
   !> similarity functions at 10 m/2 m, ...) are rebuilt from persistent fields, following
