@@ -758,6 +758,7 @@ contains
   !> #########################################################################################
   subroutine ufs_mpas_write_streams(outClock, debug, phys_diag)
     use atm_core,           only : atm_compute_output_diagnostics
+    use ufs_mpas_io_diag,   only : ufs_mpas_reset_diag_max
     use mpas_derived_types, only : mpas_Time_type, mpas_pool_type
     use mpas_kind_types,    only : StrKIND, R8KIND
     use mpas_pool_routines, only : mpas_pool_get_subpool
@@ -790,7 +791,11 @@ contains
        if (out_file_index <= size(mpas_output_times)) then
           if (timeNow .EQ. mpas_output_times(out_file_index)) then
              call ufs_mpas_write("output", timeStampOutFile, debug)
-             if (phys_diag) call ufs_mpas_write("diag_phys", timeStampOutFile, debug)
+             if (phys_diag) then
+                call ufs_mpas_write("diag_phys", timeStampOutFile, debug)
+                ! Start the next "maximum since the last output" window.
+                call ufs_mpas_reset_diag_max()
+             end if
              out_file_index = out_file_index + 1
           end if
        end if

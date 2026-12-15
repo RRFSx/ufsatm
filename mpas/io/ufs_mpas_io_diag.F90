@@ -21,6 +21,10 @@ module ufs_mpas_io_diag
   type(var_info_type), parameter :: diag_phys_var_info_list(*) = [ &
        var_info_type('Time'                            , 'real'      , 0), &
        var_info_type('initial_time'                    , 'character' , 0), &
+       var_info_type('xtime'                           , 'character' , 0), &
+       var_info_type('u10'                             , 'real'      , 1), &
+       var_info_type('v10'                             , 'real'      , 1), &
+       var_info_type('th2m'                            , 'real'      , 1), &
        var_info_type('swdnb'                           , 'real'      , 1), & !RAD
        var_info_type('swdnbc'                          , 'real'      , 1), & !RAD
        var_info_type('swdnt'                           , 'real'      , 1), & !RAD
@@ -39,6 +43,12 @@ module ufs_mpas_io_diag
        var_info_type('lwuptc'                          , 'real'      , 1), & !RAD
        !
        var_info_type('refl10cm'                        , 'real'      , 2), & !MP
+       var_info_type('refl10cm_max'                    , 'real'      , 1), & !MP
+       var_info_type('refl10cm_1km'                    , 'real'      , 1), & !MP
+       var_info_type('refl10cm_1km_max'                , 'real'      , 1), & !MP
+       var_info_type('prec_acc_c'                      , 'real'      , 1), & !MP
+       var_info_type('prec_acc_nc'                     , 'real'      , 1), & !MP
+       var_info_type('snow_acc_nc'                     , 'real'      , 1), & !MP
        var_info_type('rainncv'                         , 'real'      , 1), & !MP
        var_info_type('raincv'                          , 'real'      , 1), & !MP
        var_info_type('snowncv'                         , 'real'      , 1), & !MP
@@ -120,7 +130,34 @@ module ufs_mpas_io_diag
        var_info_type('dtaux3d_fd'                      , 'real'      , 2), & !GWD
        var_info_type('dtauy3d_fd'                      , 'real'      , 2)  & !GWD
        ]
+
+  !> Floor for the reflectivity diagnostics (dBZ), as standalone MPAS uses for TEMPO.
+  real(RKIND), parameter :: refl_min = -35._RKIND
+  !> Height above ground (m) of the refl10cm_1km diagnostic.
+  real(RKIND), parameter :: refl_height_agl = 1000._RKIND
+  !> .true. once refl10cm_1km_max has been initialized.
+  logical :: refl_1km_max_initialized = .false.
+
+  public :: ufs_mpas_reset_diag_max
+
 contains
+  !> #########################################################################################
+  !> Procedure to reset the diagnostics that hold a maximum since the last diag_phys output
+  !> (refl10cm_1km_max). Call after the diag_phys stream is written.
+  !>
+  !> #########################################################################################
+  subroutine ufs_mpas_reset_diag_max()
+    use mpas_derived_types,   only : mpas_pool_type
+    use mpas_pool_routines,   only : mpas_pool_get_subpool, mpas_pool_get_array
+    type(mpas_pool_type), pointer :: diag_phys
+    real(RKIND), pointer :: refl10cm_1km_max(:)
+
+    call mpas_pool_get_subpool(domain_ptr % blocklist % structs, 'diag_physics', diag_phys)
+    call mpas_pool_get_array(diag_phys, 'refl10cm_1km_max', refl10cm_1km_max)
+    refl10cm_1km_max(:) = refl_min
+    refl_1km_max_initialized = .true.
+  end subroutine ufs_mpas_reset_diag_max
+
   !> #########################################################################################
   !> Procedure to populate MPAS diag_phys pool with CCPP data.
   !>
@@ -149,7 +186,10 @@ contains
     type(GFS_tbd_type),     intent(in) :: tbd
     type(GFS_sfcprop_type), intent(in) :: surface
     ! Locals
-    type(mpas_pool_type), pointer :: diag_phys, sfc_input
+    type(mpas_pool_type), pointer :: diag_phys, sfc_input, diag, mesh
+    real(RKIND), pointer :: zgrid(:,:)
+    real(RKIND), pointer :: refl10cm_max(:), refl10cm_1km(:), refl10cm_1km_max(:)
+    real(RKIND), pointer :: prec_acc_c(:), prec_acc_nc(:), snow_acc_nc(:)
     real(RKIND), pointer :: t2m(:), q2(:), skintemp(:), sst(:), precipw(:)
     real(RKIND), pointer :: swdnb(:),swdnbc(:),swupb(:),swupbc(:)
     real(RKIND), pointer :: lwdnb(:),lwdnbc(:),lwupb(:),lwupbc(:)
@@ -170,7 +210,8 @@ contains
     real(RKIND), pointer :: dtaux3d_ls(:,:), dtauy3d_ls(:,:), dtaux3d_ss(:,:), dtauy3d_ss(:,:)
     real(RKIND), pointer :: dtaux3d_fd(:,:), dtauy3d_fd(:,:), dtaux3d_bl(:,:), dtauy3d_bl(:,:)
     integer,     pointer :: nThreads, cellSolveThreadStart(:), cellSolveThreadEnd(:), kpbl(:)
-    integer :: iCol, ithread
+    integer :: iCol, ithread, k, kp, nlev
+    real(RKIND) :: zagl_k, zagl_kp1, w1
     real(RKIND), parameter :: m2mm = 1000._RKIND, um2m = 1.e-6_RKIND
     real(RKIND), parameter :: cp = 1004.5_RKIND, rd = 287.05_RKIND, rv = 461.5_RKIND, hvap = 2.5e6_RKIND
     real(RKIND) :: rho_sfc
@@ -184,6 +225,8 @@ contains
     ! Access MPAS data pools.
     call mpas_pool_get_subpool(domain_ptr % blocklist % structs, 'diag_physics',  diag_phys)
     call mpas_pool_get_subpool(domain_ptr % blocklist % structs, 'sfc_input', sfc_input)
+    call mpas_pool_get_subpool(domain_ptr % blocklist % structs, 'diag',      diag)
+    call mpas_pool_get_subpool(domain_ptr % blocklist % structs, 'mesh',      mesh)
 
     ! Grab fields from MPAS pools
     call mpas_pool_get_array(diag_phys,'t2m'       , t2m       )
@@ -209,6 +252,20 @@ contains
     call mpas_pool_get_array(diag_phys,'lwuptc'    , lwuptc    )
     
     call mpas_pool_get_array(diag_phys,'refl10cm'  , refl10cm  )
+    call mpas_pool_get_array(diag_phys,'refl10cm_max'    , refl10cm_max    )
+    call mpas_pool_get_array(diag_phys,'refl10cm_1km'    , refl10cm_1km    )
+    call mpas_pool_get_array(diag_phys,'refl10cm_1km_max', refl10cm_1km_max)
+    call mpas_pool_get_array(diag,     'prec_acc_c'      , prec_acc_c      )
+    call mpas_pool_get_array(diag,     'prec_acc_nc'     , prec_acc_nc     )
+    call mpas_pool_get_array(diag,     'snow_acc_nc'     , snow_acc_nc     )
+    call mpas_pool_get_array(mesh,     'zgrid'           , zgrid           )
+    nlev = size(refl10cm, 1)
+
+    ! refl10cm_1km_max starts at the floor; afterwards it is reset after each diag_phys write.
+    if (.not. refl_1km_max_initialized) then
+       refl10cm_1km_max(:) = refl_min
+       refl_1km_max_initialized = .true.
+    end if
     call mpas_pool_get_array(diag_phys,'rainc'     , rainc     )
     call mpas_pool_get_array(diag_phys,'rainnc'    , rainnc    )
     call mpas_pool_get_array(diag_phys,'frainnc'   , frainnc   )
@@ -306,6 +363,27 @@ contains
           refl10cm(:,iCol) = diagnostics%refl_10cm(iCol,:)
           sr(iCol)         = diagnostics%sr(iCol)
 
+          ! --- Reflectivity diagnostics, as standalone MPAS computes them for TEMPO
+          !     (mpas_atmphys_driver_microphysics: compute_radar_reflectivity):
+          !     refl10cm_max     column maximum (composite reflectivity)
+          !     refl10cm_1km     interpolated linearly to 1 km above ground, using the
+          !                      layer mid-point heights above ground
+          !     refl10cm_1km_max maximum of refl10cm_1km since the last diag_phys output
+          !     (CCPP computes refl_10cm only with lradar = .true.)
+          refl10cm_max(iCol) = max(refl_min, maxval(refl10cm(1:nlev,iCol)))
+          kp = 1
+          do k = 1, nlev
+             if (layer_agl(k) < refl_height_agl) kp = k
+          end do
+          kp       = min(kp, nlev - 1)
+          zagl_k   = layer_agl(kp)
+          zagl_kp1 = layer_agl(kp + 1)
+          w1 = (zagl_kp1 - refl_height_agl) / (zagl_kp1 - zagl_k)
+          w1 = min(1._RKIND, max(0._RKIND, w1))
+          refl10cm_1km(iCol)     = w1             * max(refl_min, refl10cm(kp,  iCol)) + &
+                                   (1._RKIND - w1) * max(refl_min, refl10cm(kp+1,iCol))
+          refl10cm_1km_max(iCol) = max(refl10cm_1km_max(iCol), refl10cm_1km(iCol))
+
           ! --- Precipitation: UFS m (lwe) -> MPAS mm
           !     (totsnw/totgrp are declared kg m-2 in GFS_typedefs.meta, but GFS_MP_generic_post
           !      accumulates Diag%snow/graupel, which are m -> same factor)
@@ -318,6 +396,13 @@ contains
           frainnc(iCol)    = m2mm * diagnostics%frzr(iCol)
           snownc(iCol)     = m2mm * diagnostics%totsnw(iCol)
           graupelnc(iCol)  = m2mm * diagnostics%totgrp(iCol)
+
+          ! --- Precipitation since the last bucket reset (every fhzero hours), as MPAS
+          !     accumulates prec_acc_* over the diag output interval: set fhzero to the
+          !     diag_phys output interval for the two to match. Bucket 1 is the current one.
+          prec_acc_c(iCol)  = m2mm * diagnostics%cnvprcpb(iCol,1)
+          prec_acc_nc(iCol) = m2mm * max(0._RKIND, diagnostics%totprcpb(iCol,1) - diagnostics%cnvprcpb(iCol,1))
+          snow_acc_nc(iCol) = m2mm * diagnostics%totsnwb(iCol)
 
           ! --- Effective radii: UFS micron -> MPAS m
           re_cloud(:,iCol) = um2m * tbd%phy_f3d(iCol,:,control%nleffr)
@@ -399,6 +484,15 @@ contains
           !kzq(:,iCol)  =
        end do
     end do
+
+  contains
+
+    !> Height (m) above ground of the mid-point of layer k in column iCol (host variable).
+    real(RKIND) function layer_agl(k)
+      integer, intent(in) :: k
+      layer_agl = 0.5_RKIND * (zgrid(k,iCol) + zgrid(k+1,iCol)) - zgrid(1,iCol)
+    end function layer_agl
+
   end subroutine ufs_mpas_phys_diag
 
 end module ufs_mpas_io_diag

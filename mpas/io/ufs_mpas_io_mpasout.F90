@@ -424,7 +424,7 @@ contains
     real(RKIND), pointer :: acsnow(:), snowfallac(:), lai(:), precipfr(:)
     real(RKIND), pointer :: sfcrunoff(:), udrunoff(:), acrunoff(:), grdflx(:)
     real(RKIND), pointer :: th2m(:), flhc(:), flqc(:), u10(:), v10(:), nwfa2d(:), nifa2d(:)
-    real(RKIND), pointer :: gsw(:), glw(:), refl10cm_max(:), xicem(:)
+    real(RKIND), pointer :: gsw(:), glw(:), xicem(:)
     real(RKIND), pointer :: ch(:), cd(:), cda(:), ck(:), cka(:), cpm(:), qgh(:)
     real(RKIND), pointer :: gz1oz0(:), psim(:), psih(:), wspd(:), br(:)
     ! Locals
@@ -495,7 +495,6 @@ contains
     call mpas_pool_get_array(diag_phys, 'nifa2d',       nifa2d)
     call mpas_pool_get_array(diag_phys, 'gsw',          gsw)
     call mpas_pool_get_array(diag_phys, 'glw',          glw)
-    call mpas_pool_get_array(diag_phys, 'refl10cm_max', refl10cm_max)
     call mpas_pool_get_array(diag_phys, 'xicem',        xicem)
     call mpas_pool_get_array(diag_phys, 'ch',           ch)
     call mpas_pool_get_array(diag_phys, 'cd',           cd)
@@ -606,9 +605,6 @@ contains
           ! ------------------------------------------------------------------------------
           ! Microphysics, aerosols and tracers
           ! ------------------------------------------------------------------------------
-          if (associated(diagnostics % refl_10cm)) then
-             refl10cm_max(iCol) = maxval(diagnostics % refl_10cm(iCol,1:nlev))
-          end if
           if (associated(coupling % nwfa2d)) nwfa2d(iCol) = coupling % nwfa2d(iCol)
           if (associated(coupling % nifa2d)) nifa2d(iCol) = coupling % nifa2d(iCol)
           if (control % ntke > 0) then
