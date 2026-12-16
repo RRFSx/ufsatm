@@ -53,6 +53,31 @@ module ufs_mpas_io_diag
        var_info_type('prec_acc_c'                      , 'real'      , 1), & !MP
        var_info_type('prec_acc_nc'                     , 'real'      , 1), & !MP
        var_info_type('snow_acc_nc'                     , 'real'      , 1), & !MP
+       ! MPAS convective diagnostics
+       var_info_type('updraft_helicity_max'            , 'real'      , 1), & !CONV
+       var_info_type('w_velocity_max'                  , 'real'      , 1), & !CONV
+       var_info_type('updraft_helicity_max_01'         , 'real'      , 1), & !CONV
+       var_info_type('updraft_helicity_max_16'         , 'real'      , 1), & !CONV
+       var_info_type('updraft_helicity_max0_15'        , 'real'      , 1), & !CONV
+       var_info_type('updraft_helicity_max05_15'       , 'real'      , 1), & !CONV
+       var_info_type('updraft_helicity_max_02'         , 'real'      , 1), & !CONV
+       var_info_type('updraft_helicity_max_03'         , 'real'      , 1), & !CONV
+       var_info_type('updraft_helicity_min_01'         , 'real'      , 1), & !CONV
+       var_info_type('updraft_helicity_min_16'         , 'real'      , 1), & !CONV
+       var_info_type('updraft_helicity_min0_15'        , 'real'      , 1), & !CONV
+       var_info_type('updraft_helicity_min05_15'       , 'real'      , 1), & !CONV
+       var_info_type('updraft_helicity_min_02'         , 'real'      , 1), & !CONV
+       var_info_type('updraft_helicity_min_03'         , 'real'      , 1), & !CONV
+       var_info_type('w_velocity_min'                  , 'real'      , 1), & !CONV
+       var_info_type('w_velocity_mean'                 , 'real'      , 1), & !CONV
+       var_info_type('wind02_max'                      , 'real'      , 1), & !CONV
+       var_info_type('wind02_integral_max'             , 'real'      , 1), & !CONV
+       var_info_type('wind_speed_10m_max'              , 'real'      , 1), & !CONV
+       var_info_type('wind_speed_10m_mean'             , 'real'      , 1), & !CONV
+       var_info_type('u10m_mean'                       , 'real'      , 1), & !CONV
+       var_info_type('v10m_mean'                       , 'real'      , 1), & !CONV
+       var_info_type('max_hail_diameter_sfc_acc'       , 'real'      , 1), & !MP
+       var_info_type('max_hail_diameter_column_acc'    , 'real'      , 1), & !MP
        var_info_type('rainncv'                         , 'real'      , 1), & !MP
        var_info_type('raincv'                          , 'real'      , 1), & !MP
        var_info_type('snowncv'                         , 'real'      , 1), & !MP
