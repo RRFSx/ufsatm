@@ -26,6 +26,9 @@ module ufs_mpas_io_diag
        var_info_type('v10'                             , 'real'      , 1), &
        var_info_type('th2m'                            , 'real'      , 1), &
        var_info_type('swdnb'                           , 'real'      , 1), & !RAD
+       var_info_type('swddir'                          , 'real'      , 1), & !RAD
+       var_info_type('swddni'                          , 'real'      , 1), & !RAD
+       var_info_type('swddif'                          , 'real'      , 1), & !RAD
        var_info_type('swdnbc'                          , 'real'      , 1), & !RAD
        var_info_type('swdnt'                           , 'real'      , 1), & !RAD
        var_info_type('swdntc'                          , 'real'      , 1), & !RAD
@@ -40,6 +43,7 @@ module ufs_mpas_io_diag
        var_info_type('lwupb'                           , 'real'      , 1), & !RAD
        var_info_type('lwupbc'                          , 'real'      , 1), & !RAD
        var_info_type('lwupt'                           , 'real'      , 1), & !RAD
+       var_info_type('olrtoa'                          , 'real'      , 1), & !RAD
        var_info_type('lwuptc'                          , 'real'      , 1), & !RAD
        !
        var_info_type('refl10cm'                        , 'real'      , 2), & !MP
@@ -167,13 +171,14 @@ contains
   !>
   !> CAN BE REMOVED/NOT-CALLED WHEN ESMF WRITE GRID COMPONENT IMPLEMENTED.
   !> #########################################################################################
-  subroutine ufs_mpas_phys_diag(statein, control, radiation, diagnostics, tbd, surface)
+  subroutine ufs_mpas_phys_diag(statein, control, radiation, diagnostics, tbd, surface, coupling)
     use GFS_typedefs,         only : GFS_statein_type
     use GFS_typedefs,         only : GFS_control_type
     use GFS_typedefs,         only : GFS_radtend_type
     use GFS_typedefs,         only : GFS_diag_type
     use GFS_typedefs,         only : GFS_tbd_type
     use GFS_typedefs,         only : GFS_sfcprop_type
+    use GFS_typedefs,         only : GFS_coupling_type
     use mpas_derived_types,   only : mpas_pool_type
     use mpas_pool_routines,   only : mpas_pool_get_subpool, mpas_pool_get_dimension
     use mpas_pool_routines,   only : mpas_pool_get_array, mpas_pool_get_config
@@ -185,8 +190,10 @@ contains
     type(GFS_diag_type),    intent(in) :: diagnostics
     type(GFS_tbd_type),     intent(in) :: tbd
     type(GFS_sfcprop_type), intent(in) :: surface
+    type(GFS_coupling_type),intent(in) :: coupling
     ! Locals
     type(mpas_pool_type), pointer :: diag_phys, sfc_input, diag, mesh
+    real(RKIND), pointer :: swddir(:), swddni(:), swddif(:), olrtoa(:)
     real(RKIND), pointer :: zgrid(:,:)
     real(RKIND), pointer :: refl10cm_max(:), refl10cm_1km(:), refl10cm_1km_max(:)
     real(RKIND), pointer :: prec_acc_c(:), prec_acc_nc(:), snow_acc_nc(:)
@@ -214,6 +221,7 @@ contains
     real(RKIND) :: zagl_k, zagl_kp1, w1
     real(RKIND), parameter :: m2mm = 1000._RKIND, um2m = 1.e-6_RKIND
     real(RKIND), parameter :: cp = 1004.5_RKIND, rd = 287.05_RKIND, rv = 461.5_RKIND, hvap = 2.5e6_RKIND
+    real(RKIND), parameter :: coszen_min = 1.e-4_RKIND ! Min angle for adj. (dcyc2t3.F90)
     real(RKIND) :: rho_sfc
     character(len=*), parameter :: subname = 'ufs_mpas_io::ufs_mpas_phys_diag'
 
@@ -235,6 +243,10 @@ contains
     call mpas_pool_get_array(sfc_input,'skintemp'  , skintemp  )
     call mpas_pool_get_array(sfc_input,'sst'       , sst       )
     call mpas_pool_get_array(diag_phys,'swdnb'     , swdnb     )
+    call mpas_pool_get_array(diag_phys,'swddir'    , swddir    )
+    call mpas_pool_get_array(diag_phys,'swddni'    , swddni    )
+    call mpas_pool_get_array(diag_phys,'swddif'    , swddif    )
+    call mpas_pool_get_array(diag_phys,'olrtoa'    , olrtoa    )
     call mpas_pool_get_array(diag_phys,'swdnbc'    , swdnbc    )
     call mpas_pool_get_array(diag_phys,'swupb'     , swupb     )
     call mpas_pool_get_array(diag_phys,'swupbc'    , swupbc    )
@@ -349,6 +361,15 @@ contains
           lwupb(iCol)  = radiation%sfcflw(iCol)%upfxc
           lwupbc(iCol) = radiation%sfcflw(iCol)%upfx0
 
+          ! --- Surface downward direct (beam) and diffuse shortwave
+          !     (sum vis and nir componenets from radiation)
+          swddir(iCol) = coupling%visbmdi(iCol) + coupling%nirbmdi(iCol)
+          swddif(iCol) = coupling%visdfdi(iCol) + coupling%nirdfdi(iCol)
+          if (radiation%coszen(iCol) > coszen_min) then
+             swddni(iCol) = swddir(iCol) / radiation%coszen(iCol)
+          else
+             swddni(iCol) = 0._RKIND
+          end if
           ! --- TOA fluxes (RRTMG: no clear-sky SW-down at TOA separate from all-sky; no LW-down at TOA)
           swdnt(iCol)  = diagnostics%topfsw(iCol)%dnfxc
           swdntc(iCol) = diagnostics%topfsw(iCol)%dnfxc
@@ -357,6 +378,7 @@ contains
           lwdnt(iCol)  = 0._RKIND
           lwdntc(iCol) = 0._RKIND
           lwupt(iCol)  = diagnostics%topflw(iCol)%upfxc
+          olrtoa(iCol) = lwupt(iCol)
           lwuptc(iCol) = diagnostics%topflw(iCol)%upfx0
 
           ! --- Other

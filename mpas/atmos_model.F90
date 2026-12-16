@@ -486,7 +486,7 @@ contains
     call ufs_mpas_sfc_rad_update(surface, control)
 
     ! Populate MPAS pools with physics data (for diagnostics).
-    call ufs_mpas_phys_diag(statein, control, radiation, diag, tbd, surface)
+    call ufs_mpas_phys_diag(statein, control, radiation, diag, tbd, surface, coupling)
 
     ! Prepare MPAS dycore inputs with CCPP physics outputs.
     call ufs_physics_to_mpas(stateout, mpas_from_ufs_cnst)
@@ -569,7 +569,7 @@ contains
     type (atmos_control_type), intent(inout) :: Atmos
     character(len=*), parameter :: subname = 'atmos_model::atmos_model_output'
     if (.not. dycore_only) then
-       call ufs_mpas_phys_diag(statein, control, radiation, diag, tbd, surface)
+       call ufs_mpas_phys_diag(statein, control, radiation, diag, tbd, surface, coupling)
        ! Copy the CCPP land-surface/PBL state into the MPAS pools before writing a history
        ! (output) or mpasout (da_state) file
        if (ufs_mpas_history_due() .or. ufs_mpas_mpasout_due()) then
