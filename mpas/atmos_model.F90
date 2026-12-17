@@ -84,7 +84,8 @@ module atmos_model_mod
 
   namelist /atmos_model_nml/ blocksize, dycore_only, phys_diag, debug, ccpp_suite, ic_filename,&
        lbc_filename, oro_filename, regional, stream_list_history, stream_list_restart,       &
-       stream_list_diag, stream_list_mpasout, constituents_file, warm_start, warm_start_filename
+       stream_list_diag, stream_list_mpasout, constituents_file, warm_start, warm_start_filename, &
+       constituents_file
 
   ! Component Timers
   real(MPAS_kind_phys) :: setupClock = 0., atmiClock = 0., radClock = 0., physClock = 0., &
@@ -269,6 +270,12 @@ contains
     ! - Read in the initial conditions (and the mpasout file for a warm start)
     call ufs_mpas_init(me, master, mpicomm, nConstituents, nwat, times, timee, ttime, calendar,&
                        logUnits, mpas_from_ufs_cnst, ufs_from_mpas_cnst, debug, nlevs, dt_dyn)
+
+    !
+    ! Read in MPAS Stream_list file(s) (master processor only in ufs_mpas_read_stream_lists)
+    !
+    call ufs_mpas_read_stream_lists(me, master, mpicomm)
+>>>>>>> 5dd6b8cdd00985f8d8dc0f25413887d31b3ff60b
 
     !> #########################################################################################
     !> #########################################################################################
