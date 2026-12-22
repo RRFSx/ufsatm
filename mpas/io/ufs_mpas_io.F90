@@ -345,7 +345,7 @@ contains
   !> #########################################################################################
   subroutine ufs_mpas_write(stream_name, timestamp, debug)
     ! PIO
-    use pio, only : pio_openfile, pio_createfile, PIO_WRITE, PIO_CLOBBER
+    use pio, only : pio_openfile, pio_createfile, pio_closefile, PIO_WRITE, PIO_CLOBBER
     use pio, only : PIO_IOTYPE_NETCDF, PIO_IOTYPE_PNETCDF
     use module_mpas_config, only : pio_ioformat, pio_iotype, TIMELEVEL_NOW
     use module_mpas_config, only : pioid_output, pio_subsystem_output
@@ -404,8 +404,12 @@ contains
        call mpas_log_write(subname // " dyn_mpas_read_write_stream failed ", &
                            messageType=MPAS_LOG_CRIT)
     endif
-    
-    ! The stream file is closed at this point: flag it as complete for downstream tasks.
+
+    ! dyn_mpas_read_write_stream has synced the file but does not close it, since the file
+    ! descriptor is external to MPAS (MPAS_io_close skips PIO_closefile for external_file_desc).
+    ! Close it here on all tasks (collective), then flag it as complete for downstream tasks.
+    call pio_closefile(pioid_output)
+
     call ufs_mpas_write_done_marker(filename)
 
     if (debug) call mpas_log_write(subname // "exiting ufs_mpas_write")
