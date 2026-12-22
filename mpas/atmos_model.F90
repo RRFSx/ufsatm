@@ -29,9 +29,9 @@ module atmos_model_mod
   use mpas_log,              only : mpas_log_write
   use mpas_derived_types,    only : MPAS_LOG_CRIT
   ! UFSATM
-  use module_mpas_config,    only : ic_filename, lbc_filename, oro_filename, nCellsSolve, nCellsGlobal
+  use module_mpas_config,    only : ic_filename, invariant_filename, lbc_filename, oro_filename, nCellsSolve, nCellsGlobal
   use module_mpas_config,    only : stream_list_history, stream_list_restart, stream_list_diag, stream_list_mpasout
-  use module_mpas_config,    only : warm_start, warm_start_filename
+  use module_mpas_config,    only : warm_start
   use module_mpas_config,    only : lonCell, latCell, areaCellGlobal
   use module_mpas_config,    only : mpas_errfile_funit, mpas_errfilename
   use module_mpas_config,    only : mpas_logfile_funit, mpas_logfilename
@@ -84,7 +84,7 @@ module atmos_model_mod
 
   namelist /atmos_model_nml/ blocksize, dycore_only, phys_diag, debug, ccpp_suite, ic_filename,&
        lbc_filename, oro_filename, regional, stream_list_history, stream_list_restart,       &
-       stream_list_diag, stream_list_mpasout, constituents_file, warm_start, warm_start_filename, &
+       stream_list_diag, stream_list_mpasout, constituents_file, warm_start, invariant_filename, &
        constituents_file
 
   ! Component Timers
@@ -107,10 +107,10 @@ contains
   !> #########################################################################################
   subroutine atmos_model_init(Atmos, mpicomm, calendar, CurrTime, StartTime, StopTime)
     use ufs_mpas_subdriver,     only : ufs_mpas_init
-    use ufs_mpas_io_cold,       only : ufs_mpas_open_init, ufs_mpas_open_oro
+    use ufs_mpas_io_cold,       only : ufs_mpas_open_init, ufs_mpas_open_invariant, ufs_mpas_open_oro
     use ufs_mpas_io_lbc,        only : ufs_mpas_init_lbc
     use ufs_mpas_io,            only : ufs_mpas_landuse_read
-    use ufs_mpas_io_mpasout,    only : ufs_mpas_open_warm_start, ufs_mpas_init_mpasout
+    use ufs_mpas_io_mpasout,    only : ufs_mpas_init_mpasout
     use atmos_coupling_mod,     only : ufs_mpas_to_physics, ufs_mpas_grid_to_physics, ufs_mpas_sfc_to_physics
     use atmos_coupling_mod,     only : ufs_mpas_landuse_update, ufs_mpas_gwd_to_physics, ufs_mpas_surface_update
     use atmos_coupling_mod,     only : ufs_mpas_reference_pressure, ufs_mpas_warm_start_to_physics
@@ -203,6 +203,7 @@ contains
     call mpi_bcast(ccpp_suite,          len(ccpp_suite),          MPI_CHARACTER, master, mpicomm, ierr)
     call mpi_bcast(blocksize,           1,                        MPI_INTEGER,   master, mpicomm, ierr)
     call mpi_bcast(ic_filename,         len(ic_filename),         MPI_CHARACTER, master, mpicomm, ierr)
+    call mpi_bcast(invariant_filename,  len(invariant_filename),  MPI_CHARACTER, master, mpicomm, ierr)
     call mpi_bcast(lbc_filename,        len(lbc_filename)*nlbc,   MPI_CHARACTER, master, mpicomm, ierr)
     call mpi_bcast(oro_filename,        len(oro_filename),        MPI_CHARACTER, master, mpicomm, ierr)
     call mpi_bcast(stream_list_history, len(stream_list_history), MPI_CHARACTER, master, mpicomm, ierr)
@@ -210,7 +211,6 @@ contains
     call mpi_bcast(stream_list_diag,    len(stream_list_diag),    MPI_CHARACTER, master, mpicomm, ierr)
     call mpi_bcast(stream_list_mpasout, len(stream_list_mpasout), MPI_CHARACTER, master, mpicomm, ierr)
     call mpi_bcast(warm_start,          1,                        MPI_LOGICAL,   master, mpicomm, ierr)
-    call mpi_bcast(warm_start_filename, len(warm_start_filename), MPI_CHARACTER, master, mpicomm, ierr)
     call mpi_bcast(constituents_file,   len(constituents_file),   MPI_CHARACTER, master, mpicomm, ierr)
 
     !
@@ -223,24 +223,30 @@ contains
     end if
 
     ! Open (PIO) MPAS Initial Condition (IC) file.
-    ! For a warm start the IC file still provides the mesh and the static fields.
     call ufs_mpas_open_init(ierr)
     if (ierr/=0) then
-       print*,'ERROR: Could not open MPAS IC file'
+       print*,'ERROR: Could not open MPAS IC file ', trim(ic_filename)
        stop
     end if
 
-    ! Open (PIO) the mpasout (da_state) file for a warm start. It is read in ufs_mpas_init,
-    ! after the IC file, and replaces the state and the cycled physics fields.
-    ! The CCPP physics are then initialized as a restart (no cold-start initialization).
-    restart = warm_start
+    ! Open (PIO) MPAS invariant file, which provides the mesh and the static fields.
+    ! cold_start does not need invariant_filename, it has all in one file
     if (warm_start) then
-       call ufs_mpas_open_warm_start(ierr)
+       if (len_trim(invariant_filename) == 0 .or. trim(invariant_filename) == trim(ic_filename)) then
+          print*,'ERROR: A warm start needs invariant_filename, different from ic_filename'
+          stop
+       end if
+       call ufs_mpas_open_invariant(ierr)
        if (ierr/=0) then
-          print*,'ERROR: Could not open MPAS warm-start file ', trim(warm_start_filename)
+          print*,'ERROR: Could not open MPAS invariant file ', trim(invariant_filename)
           stop
        end if
     end if
+
+    ! For a warm start, ic_filename is an mpasout (da_state) file. Its mpasout stream is read
+    ! in ufs_mpas_init instead of the input and sfc_input streams, and provides the state and
+    ! the cycled physics fields. The CCPP physics are then initialized as a restart.
+    restart = warm_start
 
     ! Open (PIO) MPAS Lateral Boundary Condition (LBC) file.
     if (regional) then
