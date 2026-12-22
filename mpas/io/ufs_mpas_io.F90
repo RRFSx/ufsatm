@@ -345,7 +345,7 @@ contains
   !> #########################################################################################
   subroutine ufs_mpas_write(stream_name, timestamp, debug)
     ! PIO
-    use pio, only : pio_openfile, pio_createfile, PIO_WRITE, PIO_CLOBBER
+    use pio, only : pio_openfile, pio_createfile, pio_closefile, PIO_WRITE, PIO_CLOBBER
     use pio, only : PIO_IOTYPE_NETCDF, PIO_IOTYPE_PNETCDF
     use module_mpas_config, only : pio_ioformat, pio_iotype, TIMELEVEL_NOW
     use module_mpas_config, only : pioid_output, pio_subsystem_output
@@ -372,7 +372,7 @@ contains
     else if (trim(stream_name) == "input") then
        filename = 'input.'//trim(timestamp)//'.nc'
     else if (trim(stream_name) == "diag_phys") then
-       filename = 'diag_phys.'//trim(timestamp)//'.nc'
+       filename = 'diag.'//trim(timestamp)//'.nc'
     else if (trim(stream_name) == "mpasout") then
        filename = 'mpasout.'//trim(timestamp)//'.nc'
     else
@@ -404,9 +404,46 @@ contains
        call mpas_log_write(subname // " dyn_mpas_read_write_stream failed ", &
                            messageType=MPAS_LOG_CRIT)
     endif
-    
+
+    ! dyn_mpas_read_write_stream has synced the file but does not close it, since the file
+    ! descriptor is external to MPAS (MPAS_io_close skips PIO_closefile for external_file_desc).
+    ! Close it here on all tasks (collective), then flag it as complete for downstream tasks.
+    call pio_closefile(pioid_output)
+
+    call ufs_mpas_write_done_marker(filename)
+
     if (debug) call mpas_log_write(subname // "exiting ufs_mpas_write")
   end subroutine ufs_mpas_write
+
+  !> #########################################################################################
+  !> Procedure to create "<filename>.done" after a stream file has been written and closed,
+  !> so downstream tasks know the file is complete (same as output_done_marker in standalone
+  !> MPAS). Only the I/O root rank writes the marker; it holds a YYYY-MM-DD HH:MM:SS timestamp.
+  !> #########################################################################################
+  subroutine ufs_mpas_write_done_marker(filename)
+    use mpas_dmpar,         only : IO_NODE
+    use mpas_log,           only : mpas_log_write
+    use mpas_derived_types, only : MPAS_LOG_WARN
+    ! Arguments
+    character(len=*), intent(in) :: filename
+    ! Locals
+    character(len=8)  :: date_str
+    character(len=10) :: time_str
+    integer :: funit, ios
+
+    if (domain_ptr % dminfo % my_proc_id /= IO_NODE) return
+
+    call date_and_time(date=date_str, time=time_str)
+    open(newunit=funit, file=trim(filename)//'.done', status='replace', action='write', iostat=ios)
+    if (ios /= 0) then
+       call mpas_log_write('ufs_mpas_write_done_marker: cannot create '//trim(filename)//'.done', &
+                           messageType=MPAS_LOG_WARN)
+       return
+    end if
+    write(funit, '(A)') date_str(1:4)//'-'//date_str(5:6)//'-'//date_str(7:8)//' '// &
+                        time_str(1:2)//':'//time_str(3:4)//':'//time_str(5:6)
+    close(funit)
+  end subroutine ufs_mpas_write_done_marker
 
 
   !> #########################################################################################
